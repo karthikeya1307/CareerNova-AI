@@ -143,7 +143,14 @@ def build_semantic_context(db: Session, query_text: str, pool: int) -> SemanticC
             scores, ids = index.search(query_vector, min(pool, index.ntotal))
             top = {int(i): float(s) for i, s in zip(ids[0], scores[0]) if i != -1}
 
-    except (vector_index.IndexNotReadyError, embeddings.EmbeddingError):
+    except (vector_index.IndexNotReadyError, embeddings.EmbeddingError) as exc:
+        provider = embeddings.embedding_settings()["provider"]
+        logger.warning(
+            "Semantic matching unavailable (provider=%s, error=%s): %s",
+            provider,
+            type(exc).__name__,
+            exc,
+        )
         return SemanticContext(available=False)
     except Exception:
         # Matching must still work on skills, education and location.

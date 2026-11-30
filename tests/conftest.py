@@ -119,7 +119,7 @@ class Outbox:
         self.fail = False
 
     def _send(self, kind: str):
-        def sender(to_email: str, token: str) -> None:
+        def sender(to_email: str, token: str, **_kwargs) -> None:
             if self.fail:
                 raise RuntimeError("Simulated SMTP failure")
             self.messages.append(

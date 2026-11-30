@@ -225,3 +225,49 @@ def test_missing_profile_reported_in_results(client, student):
     assert item["data_completeness"] < 1.0
     assert item["label"] != "Excellent"
     assert any("degree" in m.lower() for m in item["missing_information"]) or statuses["education"] != "unknown"
+
+
+def test_semantic_matching_succeeds_and_supersedes_earlier_unavailable_run(
+    client, student, test_embedder
+):
+    from backend.services import vector_index
+
+    # Earlier run before the index is built records semantic_available=False.
+    first = client.post(f"/matches/resumes/{student['resume_id']}", headers=student["headers"])
+    assert first.status_code == 201
+    assert first.json()["semantic_available"] is False
+
+    # Building the index makes the next run compute semantic similarity and become the latest run.
+    vector_index.rebuild_index(test_embedder)
+    second = client.post(f"/matches/resumes/{student['resume_id']}", headers=student["headers"])
+    assert second.status_code == 201
+    body = second.json()
+    assert body["semantic_available"] is True
+    assert any(
+        c["name"] == "semantic" and c["status"] == "assessed"
+        for item in body["results"]
+        for c in item["components"]
+    )
+
+    latest = client.get(f"/matches/resumes/{student['resume_id']}", headers=student["headers"])
+    assert latest.status_code == 200
+    assert latest.json()["run_id"] == body["run_id"]
+    assert latest.json()["semantic_available"] is True
+
+
+def test_semantic_matching_logs_diagnostic_on_unavailable_fallback(
+    client, student, monkeypatch, caplog
+):
+    import logging
+    from backend.services import embeddings
+
+    def fail_embedder():
+        raise embeddings.EmbeddingError("ONNX runtime unavailable in test")
+
+    monkeypatch.setattr(embeddings, "get_embedder", fail_embedder)
+    with caplog.at_level(logging.WARNING, logger="backend.services.matching_agent"):
+        response = client.post(f"/matches/resumes/{student['resume_id']}", headers=student["headers"])
+
+    assert response.status_code == 201
+    assert response.json()["semantic_available"] is False
+    assert any("Semantic matching unavailable" in rec.message and "EmbeddingError" in rec.message for rec in caplog.records)

@@ -1,4 +1,5 @@
 
+import logging
 import smtplib
 
 from datetime import datetime, timezone
@@ -50,6 +51,7 @@ from backend.services.email_service import (
     send_verification_email,
     send_password_reset_email
 )
+from backend.services.mailer import mask_email
 from backend.utils.security import (
     create_access_token,
     create_refresh_token,
@@ -62,6 +64,8 @@ from backend.utils.tokens import (
     hash_token,
     get_token_expiry
 )
+
+logger = logging.getLogger(__name__)
 
 from backend.utils.dependencies import get_current_user
 
@@ -649,6 +653,8 @@ def forgot_password(
     }
 
     if user is None or not user.is_active:
+        reason = "unknown_account" if user is None else "inactive_account"
+        logger.info("password_reset skipped email=%s reason=%s", mask_email(email), reason)
         return generic_response
 
     now = datetime.now(timezone.utc)
@@ -663,6 +669,11 @@ def forgot_password(
         if last_reset.tzinfo is None:
             last_reset = last_reset.replace(tzinfo=timezone.utc)
         if (now - last_reset).total_seconds() < PASSWORD_RESET_COOLDOWN_SECONDS:
+            logger.info(
+                "password_reset skipped email=%s user_id=%s reason=cooldown_active",
+                mask_email(user.email),
+                user.user_id,
+            )
             return generic_response
 
     # Invalidate previous unused reset tokens.
@@ -693,17 +704,35 @@ def forgot_password(
         db.rollback()
         raise
 
+    logger.info(
+        "password_reset token_created email=%s user_id=%s",
+        mask_email(user.email),
+        user.user_id,
+    )
+
     # Send the original token by email.
     try:
         send_password_reset_email(
             to_email=user.email,
-            token=raw_token
+            token=raw_token,
+            user_id=user.user_id,
+        )
+        logger.info(
+            "password_reset delivery_succeeded email=%s user_id=%s",
+            mask_email(user.email),
+            user.user_id,
         )
 
-    except (smtplib.SMTPException, OSError, RuntimeError):
+    except (smtplib.SMTPException, OSError, RuntimeError) as exc:
         # Invalidate the token if email delivery fails.
         reset_record.used_at = datetime.now(timezone.utc)
         db.commit()
+        logger.warning(
+            "password_reset delivery_failed email=%s user_id=%s error=%s",
+            mask_email(user.email),
+            user.user_id,
+            type(exc).__name__,
+        )
 
         # Keep the response generic to prevent email enumeration.
         return generic_response
