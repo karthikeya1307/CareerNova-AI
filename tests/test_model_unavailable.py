@@ -20,6 +20,7 @@ def blocked_model(monkeypatch):
             attempts.append(1)
             raise OSError("[WinError 4551] An Application Control policy has blocked this file.")
 
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "local")
     monkeypatch.setattr(embeddings, "SentenceTransformerEmbedder", Blocked)
     embeddings.set_embedder(None)            # no test embedder: use the (blocked) real model
     product_kb.clear_cache()

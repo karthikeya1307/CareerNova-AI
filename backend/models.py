@@ -16,10 +16,12 @@ from sqlalchemy import (
     UniqueConstraint,
     CheckConstraint,
     JSON,
+    LargeBinary,
     Uuid,
     text,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -607,6 +609,38 @@ class KnowledgeDocument(Base):
 
     internship: Mapped["Internship | None"] = relationship(
         back_populates="knowledge_documents"
+    )
+
+
+class VectorIndexSnapshot(Base):
+    """Persisted vector index snapshot (manifest + serialized .npz bytes).
+
+    Allows ephemeral runtimes (e.g. Render Free) to hydrate the local
+    vector index from PostgreSQL after a restart without re-embedding.
+    """
+
+    __tablename__ = "vector_index_snapshots"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "source_type",
+            name="uq_vector_index_snapshots_source_type",
+        ),
+    )
+
+    snapshot_id: Mapped[int] = mapped_column(primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    manifest: Mapped[dict[str, Any]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+    )
+    index_data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    checksum_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
     )
 
 
@@ -1872,3 +1906,41 @@ class StudyDocumentChunk(Base):
     text: Mapped[str] = mapped_column(Text, nullable=False)
 
     document: Mapped[StudyDocument] = relationship(back_populates="chunks")
+
+
+class ResumeReadinessSnapshot(Base):
+    """Historical ATS / readiness score snapshot for a resume extraction."""
+
+    __tablename__ = "resume_readiness_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "extraction_id",
+            "algorithm_version",
+            "extracted_data_hash",
+            "reference_date",
+            name="uq_readiness_snapshot_key",
+        ),
+    )
+
+    snapshot_id: Mapped[int] = mapped_column(primary_key=True)
+    resume_id: Mapped[int] = mapped_column(
+        ForeignKey("resumes.resume_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    extraction_id: Mapped[int] = mapped_column(
+        ForeignKey("resume_extractions.extraction_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    algorithm_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    label: Mapped[str] = mapped_column(String(30), nullable=False)
+    categories: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    extracted_data_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    reference_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    calculated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )

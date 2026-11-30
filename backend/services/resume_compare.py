@@ -2,7 +2,7 @@
 
 Everything comes from the two resumes' extracted data (the existing parser's output) and is measured with the
 same engines for both versions:
-* readiness-v1 (``resume_readiness.score_resume``) - general resume quality, per category;
+* readiness-v2 (``resume_readiness.score_resume``) - general resume quality, per category;
 * role coverage (``prep.roles.assess``, roles-v1) when a target role is chosen;
 * the ATS report (``ats.ats_report``) against one internship when one is chosen.
 
@@ -25,7 +25,11 @@ from backend.services.candidate_profile import latest_completed_extraction
 from backend.services.fact_base import NoExtractionError, build_fact_base
 from backend.services.prep.context import ResumeContext, short_title
 from backend.services.prep.roles import assess
-from backend.services.resume_readiness import score_resume
+from backend.services.resume_readiness import (
+    ALGORITHM as READINESS_ALGORITHM,
+    extraction_reference_date,
+    score_resume,
+)
 from backend.services.resume_skills import get_resume_skill_rows
 
 ALGORITHM = "compare-v1"
@@ -106,7 +110,8 @@ def compare(db: Session, older: Resume, newer: Resume, role: dict | None = None,
         except NoExtractionError:
             raise CompareError(f"\"{resume.filename}\" has no parsed content to compare.") from None
         data = extraction.extracted_data or {}
-        sides.append((resume, facts, data, score_resume(data), _skills(db, resume.resume_id)))
+        ref_date = extraction_reference_date(extraction.created_at)
+        sides.append((resume, facts, data, score_resume(data, today=ref_date), _skills(db, resume.resume_id)))
     (ra, fa, da, sa, ka), (rb, fb, db_, sb, kb) = sides
 
     contact = [{"field": key, "label": label, "a": fa.contact.get(key), "b": fb.contact.get(key),
@@ -205,7 +210,7 @@ def compare(db: Session, older: Resume, newer: Resume, role: dict | None = None,
                          f"{MIN_DIFFERENCE} points." if stronger is None else
                          f"Version {'B' if stronger == 'b' else 'A'} is stronger by the measured scores."),
             "reasons": reasons[:8],
-            "basis": "readiness-v1 (and role fit / ATS report when chosen), calculated the same way for both versions",
+            "basis": f"{READINESS_ALGORITHM} (and role fit / ATS report when chosen), calculated the same way for both versions",
         },
         "improvements_in_b": improvements[:12],
         "weaknesses_introduced_in_b": weaknesses_introduced[:12],

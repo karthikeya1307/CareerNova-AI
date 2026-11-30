@@ -215,4 +215,4 @@ def test_compare_validation_and_isolation(client, create_user):
     assert client.get(f"/resumes/compare?a={v1}&b={v1}", headers=h(owner)).status_code == 422
     assert client.get(f"/resumes/compare?a={v1}&b={v2}&role=astronaut", headers=h(owner)).status_code == 404
     close = client.get(f"/resumes/compare?a={v1}&b={v2}", headers=h(owner)).json()
-    assert close["verdict"]["basis"].startswith("readiness-v1")
+    assert close["verdict"]["basis"].startswith("readiness-v2")

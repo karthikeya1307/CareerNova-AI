@@ -69,7 +69,7 @@ def test_upload_links_normalized_skills(client, create_user, db_session):
     assert "React.js" not in names
 
     by_name = {s["name"]: s for s in data["normalized_skills"]}
-    assert by_name["Antigravity"]["category"] == "other"
+    assert by_name["Antigravity"]["category"] == "tool"
     assert by_name["Communication"]["category"] == "soft_skill"
 
     links = count(db_session, ResumeSkill,

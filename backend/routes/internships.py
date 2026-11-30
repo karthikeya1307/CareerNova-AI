@@ -113,27 +113,47 @@ def list_internships(
     if not (include_inactive and is_admin_role(current_user.role)):
         filters.append(Internship.is_active.is_(True))
 
-    if q:
-        pattern = f"%{q.strip()}%"
-        filters.append(or_(
-            Internship.title.ilike(pattern),
-            Internship.company.ilike(pattern),
-            Internship.description.ilike(pattern),
-        ))
-    if domain:
+    if q and q.strip():
+        for token in q.strip().split()[:10]:
+            pattern = f"%{token}%"
+            filters.append(or_(
+                Internship.title.ilike(pattern),
+                Internship.company.ilike(pattern),
+                Internship.description.ilike(pattern),
+            ))
+    if domain and domain.strip():
         filters.append(func.lower(Internship.domain) == domain.strip().lower())
-    if work_mode:
+    if work_mode and work_mode.strip():
         filters.append(func.lower(Internship.work_mode) == work_mode.strip().lower())
-    if location:
-        filters.append(Internship.location.ilike(f"%{location.strip()}%"))
+    if location and location.strip():
+        from backend.services.compatibility import CITY_ALIASES, normalize_city
+
+        raw_loc = location.strip()
+        loc_lower = raw_loc.lower()
+        city = normalize_city(raw_loc)
+        loc_clauses = [func.lower(Internship.location) == loc_lower]
+        if city:
+            variants = {city, *(alias for alias, canonical in CITY_ALIASES.items() if canonical == city)}
+            for variant in variants:
+                loc_clauses.append(func.lower(Internship.location) == variant)
+                loc_clauses.append(Internship.location.ilike(f"{variant}, %"))
+        filters.append(or_(*loc_clauses))
     if source:
         if source not in job_sources.SOURCES:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                                 detail=f"source must be one of: {', '.join(job_sources.SOURCES)}")
         filters.append(Internship.source == source)
-    if skill:
+    if skill and skill.strip():
+        from backend.services.skill_normalizer import normalize_skill
+
+        raw_skill = skill.strip()
+        norm = normalize_skill(raw_skill)
+        if norm is not None and norm.is_known:
+            skill_clause = func.lower(Skill.name) == norm.name.lower()
+        else:
+            skill_clause = Skill.name.ilike(f"%{raw_skill}%")
         filters.append(Internship.skill_links.any(
-            InternshipSkill.skill.has(func.lower(Skill.name) == skill.strip().lower())
+            InternshipSkill.skill.has(skill_clause)
         ))
 
     total = db.scalar(select(func.count()).select_from(Internship).where(*filters))
@@ -197,14 +217,14 @@ def search_internships(
     unavailable the same rules run on keywords only ("mode": "keyword") instead of failing."""
     from backend.services import job_search
 
-    embedder, manifest = None, None
+    embedder = None
     try:
         embedder = embeddings.get_embedder()
-        manifest = vector_index.read_manifest()
     except (vector_index.IndexNotReadyError, embeddings.EmbeddingError) as exc:
         # The specific reason (model files, admin commands) is for operators - log it, don't show it to students.
         logger.warning("Semantic internship search unavailable, using keywords: %s", exc)
     interpretation, results, mode, message = job_search.search(db, q.strip(), k, embedder)
+    manifest = vector_index.read_manifest() if mode == "hybrid" else None
     if mode == "keyword" and embedder is not None:
         logger.warning("Semantic index unavailable for search; keyword matching used")
     if mode == "keyword":

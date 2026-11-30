@@ -140,7 +140,7 @@ def test_complete_resume_scores_high_and_categories_add_up():
     assert sum(c["max"] for c in report["categories"]) == 100
     assert abs(sum(c["score"] for c in report["categories"]) - report["score"]) <= 1
     assert "not a prediction" in report["disclaimer"]
-    assert report["algorithm"] == "readiness-v1"
+    assert report["algorithm"] == "readiness-v2"
 
 
 def test_empty_resume_scores_zero():

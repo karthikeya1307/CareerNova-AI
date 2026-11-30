@@ -43,6 +43,7 @@ from backend.services.compatibility import (
     CompatibilityResult,
     Posting,
     compute_compatibility,
+    normalize_city,
     rank_results,
 )
 from backend.services.internship_text import internship_skill_names
@@ -161,12 +162,25 @@ def build_semantic_context(db: Session, query_text: str, pool: int) -> SemanticC
     return SemanticContext(True, index, query_vector, top, doc_by_internship)
 
 
+def _matches_location(internship: Internship, requested_location: str) -> bool:
+    """Apply strict city matching while preserving Remote eligibility."""
+    mode = (internship.work_mode or "").casefold()
+    posting_city = normalize_city(internship.location)
+    if mode == "remote" or posting_city == "remote":
+        return True
+    requested_city = normalize_city(requested_location)
+    if requested_city and posting_city:
+        return posting_city == requested_city
+    return requested_location.strip().casefold() in (internship.location or "").casefold()
+
+
 def find_candidates(
     db: Session,
     context: CandidateContext,
     semantic: SemanticContext,
     work_mode: str | None,
     now: datetime,
+    location: str | None = None,
 ) -> list[Internship]:
     internship_by_doc = {doc: iid for iid, doc in semantic.doc_by_internship.items()}
     ids = {internship_by_doc[d] for d in semantic.top if d in internship_by_doc}
@@ -189,7 +203,10 @@ def find_candidates(
     if work_mode:
         query = query.where(func.lower(Internship.work_mode) == work_mode.casefold())
 
-    return list(db.scalars(query))
+    rows = list(db.scalars(query))
+    if location and location.strip():
+        rows = [i for i in rows if _matches_location(i, location)]
+    return rows
 
 
 # ============================================================
@@ -210,7 +227,7 @@ def run_matching(
     semantic = build_semantic_context(
         db, context.query_text, max(MIN_SEMANTIC_POOL, k * SEMANTIC_POOL_MULTIPLIER)
     )
-    internships = find_candidates(db, context, semantic, work_mode, now)
+    internships = find_candidates(db, context, semantic, work_mode, now, location=location)
     by_id = {i.internship_id: i for i in internships}
 
     scored = [

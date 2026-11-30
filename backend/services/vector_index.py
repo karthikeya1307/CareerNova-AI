@@ -47,7 +47,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from backend import database
-from backend.models import Internship, InternshipSkill, KnowledgeDocument
+from backend.models import Internship, InternshipSkill, KnowledgeDocument, VectorIndexSnapshot
 from backend.services.embeddings import Embedder, embedding_settings
 from backend.services.internship_text import build_internship_text, content_hash
 
@@ -71,6 +71,10 @@ class VectorIndexError(RuntimeError):
 
 class IndexNotReadyError(VectorIndexError):
     """No usable index (missing, corrupt or built with another model)."""
+
+
+class _LocalIndexMissingError(IndexNotReadyError):
+    """Local index files are absent or manifest is missing/unparseable; eligible for DB hydration."""
 
 
 class IndexBusyError(VectorIndexError):
@@ -175,6 +179,14 @@ def _fsync_write(path: Path, data: bytes) -> None:
         os.fsync(handle.fileno())
 
 
+def _manifest_is_valid(manifest: Any) -> bool:
+    required = {
+        "format_version", "index_file", "sha256", "model_name",
+        "model_revision", "dimension", "count", "built_at",
+    }
+    return isinstance(manifest, dict) and required <= manifest.keys()
+
+
 def read_manifest() -> dict[str, Any] | None:
     path = index_dir() / MANIFEST_NAME
     if not path.is_file():
@@ -183,15 +195,73 @@ def read_manifest() -> dict[str, Any] | None:
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    required = {"format_version", "index_file", "sha256", "model_name",
-                "model_revision", "dimension", "count", "built_at"}
-    if not isinstance(manifest, dict) or not required <= manifest.keys():
-        return None
-    return manifest
+    return manifest if _manifest_is_valid(manifest) else None
+
+
+def _write_local_index(directory: Path, index_file: str, data: bytes, manifest: dict[str, Any]) -> None:
+    """Atomically write the .npz index and manifest.json to the local directory."""
+    directory.mkdir(parents=True, exist_ok=True)
+    fd_npz, tmp_npz = tempfile.mkstemp(prefix=".index-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd_npz, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_npz, directory / index_file)
+    except BaseException:
+        Path(tmp_npz).unlink(missing_ok=True)
+        raise
+
+    fd_man, tmp_man = tempfile.mkstemp(prefix=".manifest-", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd_man, "wb") as handle:
+            handle.write(json.dumps(manifest, indent=2).encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_man, directory / MANIFEST_NAME)
+    except BaseException:
+        Path(tmp_man).unlink(missing_ok=True)
+        raise
+
+
+def _validate_snapshot_payload(
+    manifest: Any,
+    data: bytes,
+    checksum_sha256: str,
+) -> NumpyIndex:
+    """Validate snapshot checksum, manifest schema, model compatibility, and deserialized index."""
+    if not isinstance(data, (bytes, bytearray)) or not data:
+        raise IndexNotReadyError("Index snapshot data is empty; rebuild required")
+    actual_sha = hashlib.sha256(data).hexdigest()
+    if actual_sha != checksum_sha256:
+        raise IndexNotReadyError("Index snapshot checksum mismatch; rebuild required")
+
+    if not _manifest_is_valid(manifest):
+        raise IndexNotReadyError("Index snapshot manifest is invalid; rebuild required")
+    if manifest["format_version"] != MANIFEST_FORMAT_VERSION:
+        raise IndexNotReadyError("Unsupported index snapshot format; rebuild required")
+    if actual_sha != manifest["sha256"]:
+        raise IndexNotReadyError("Index snapshot manifest checksum mismatch; rebuild required")
+
+    file_name = str(manifest["index_file"])
+    if not INDEX_FILE_PATTERN.fullmatch(file_name):
+        raise IndexNotReadyError("Invalid index file name in snapshot manifest")
+
+    settings = embedding_settings()
+    if (
+        manifest["model_name"] != settings["model_name"]
+        or manifest["model_revision"] != settings["revision"]
+    ):
+        raise IndexNotReadyError("Index snapshot was built with another model revision; rebuild required")
+
+    index = deserialize_index(bytes(data))
+    if index.ntotal != manifest["count"] or index.d != manifest["dimension"]:
+        raise IndexNotReadyError("Index snapshot does not match its manifest; rebuild required")
+    return index
 
 
 # ============================================================
-# LOADING (cached, verified)
+# LOADING (cached, verified, DB-hydrated)
 # ============================================================
 
 @dataclass
@@ -210,43 +280,72 @@ def clear_cache() -> None:
         _cache = None
 
 
-def load_index() -> LoadedIndex:
-    """Return the live index, verifying it against its manifest."""
-
+def _load_local_verified() -> LoadedIndex:
+    """Read and verify the local manifest.json and .npz file (caller holds _cache_lock)."""
     global _cache
     manifest = read_manifest()
-
     if manifest is None:
+        raise _LocalIndexMissingError("Search index has not been built yet")
+
+    if _cache is not None and _cache.manifest == manifest:
+        return _cache
+
+    if manifest["format_version"] != MANIFEST_FORMAT_VERSION:
+        # Includes indexes written by FAISS (format 1): they are never read.
+        raise IndexNotReadyError("Unsupported index format; rebuild required")
+
+    file_name = str(manifest["index_file"])
+    if not INDEX_FILE_PATTERN.fullmatch(file_name):
+        raise IndexNotReadyError("Invalid index file name in manifest")
+
+    path = index_dir() / file_name
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise _LocalIndexMissingError("Index file is missing; rebuild required") from exc
+
+    if hashlib.sha256(data).hexdigest() != manifest["sha256"]:
+        raise IndexNotReadyError("Index file checksum mismatch; rebuild required")
+
+    index = deserialize_index(data)
+
+    if index.ntotal != manifest["count"] or index.d != manifest["dimension"]:
+        raise IndexNotReadyError("Index does not match its manifest; rebuild required")
+
+    _cache = LoadedIndex(index=index, manifest=manifest)
+    return _cache
+
+
+def _hydrate_from_snapshot() -> LoadedIndex:
+    """Restore local index files from the persisted DB snapshot (caller holds _cache_lock)."""
+    try:
+        with database.SessionLocal() as db:
+            snapshot = db.scalar(
+                select(VectorIndexSnapshot).where(VectorIndexSnapshot.source_type == SOURCE_TYPE)
+            )
+    except Exception as exc:
+        raise IndexNotReadyError("Search index snapshot is unavailable") from exc
+
+    if snapshot is None:
         raise IndexNotReadyError("Search index has not been built yet")
 
+    _validate_snapshot_payload(snapshot.manifest, snapshot.index_data, snapshot.checksum_sha256)
+    _write_local_index(
+        index_dir(),
+        str(snapshot.manifest["index_file"]),
+        bytes(snapshot.index_data),
+        dict(snapshot.manifest),
+    )
+    return _load_local_verified()
+
+
+def load_index() -> LoadedIndex:
+    """Return the live index, verifying it locally or hydrating from the DB snapshot."""
     with _cache_lock:
-        if _cache is not None and _cache.manifest == manifest:
-            return _cache
-
-        if manifest["format_version"] != MANIFEST_FORMAT_VERSION:
-            # Includes indexes written by FAISS (format 1): they are never read.
-            raise IndexNotReadyError("Unsupported index format; rebuild required")
-
-        file_name = str(manifest["index_file"])
-        if not INDEX_FILE_PATTERN.fullmatch(file_name):
-            raise IndexNotReadyError("Invalid index file name in manifest")
-
-        path = index_dir() / file_name
         try:
-            data = path.read_bytes()
-        except OSError as exc:
-            raise IndexNotReadyError("Index file is missing; rebuild required") from exc
-
-        if hashlib.sha256(data).hexdigest() != manifest["sha256"]:
-            raise IndexNotReadyError("Index file checksum mismatch; rebuild required")
-
-        index = deserialize_index(data)
-
-        if index.ntotal != manifest["count"] or index.d != manifest["dimension"]:
-            raise IndexNotReadyError("Index does not match its manifest; rebuild required")
-
-        _cache = LoadedIndex(index=index, manifest=manifest)
-        return _cache
+            return _load_local_verified()
+        except _LocalIndexMissingError:
+            return _hydrate_from_snapshot()
 
 
 # ============================================================
@@ -383,27 +482,32 @@ def _rebuild_locked(embedder: Embedder) -> RebuildResult:
             "built_at": now.isoformat(),
         }
 
-        # 4. Write new files, then atomically swap the manifest.
-        _fsync_write(directory / index_file, data)
-        fd, tmp_name = tempfile.mkstemp(prefix=".manifest-", suffix=".tmp", dir=directory)
-        try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(json.dumps(manifest, indent=2).encode("utf-8"))
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp_name, directory / MANIFEST_NAME)
-        except BaseException:
-            Path(tmp_name).unlink(missing_ok=True)
-            (directory / index_file).unlink(missing_ok=True)
-            db.rollback()
-            raise
+        # 4. Persist snapshot and document statuses in PostgreSQL first (recoverable source of truth).
+        snapshot = db.scalar(
+            select(VectorIndexSnapshot).where(VectorIndexSnapshot.source_type == SOURCE_TYPE)
+        )
+        if snapshot is None:
+            snapshot = VectorIndexSnapshot(
+                source_type=SOURCE_TYPE,
+                manifest=manifest,
+                index_data=data,
+                checksum_sha256=manifest["sha256"],
+                updated_at=now,
+            )
+            db.add(snapshot)
+        else:
+            snapshot.manifest = manifest
+            snapshot.index_data = data
+            snapshot.checksum_sha256 = manifest["sha256"]
+            snapshot.updated_at = now
 
-        # 5. Record success in PostgreSQL.
         for document in ordered_docs:
             document.indexing_status = "indexed"
             document.indexed_at = now
         db.commit()
 
+    # 5. Materialize local files after DB commit; if this fails, load_index() recovers from DB.
+    _write_local_index(directory, index_file, data, manifest)
     clear_cache()
 
     # 6. Remove superseded index files (only our own naming pattern).
@@ -485,8 +589,29 @@ def search(db: Session, query: str, k: int, embedder: Embedder) -> list[SearchHi
 # STATUS
 # ============================================================
 
+def _read_snapshot_manifest(db: Session) -> dict[str, Any] | None:
+    """Read only the manifest JSON column from the persisted snapshot (never BYTEA index_data)."""
+    try:
+        candidate = db.scalar(
+            select(VectorIndexSnapshot.manifest).where(
+                VectorIndexSnapshot.source_type == SOURCE_TYPE
+            )
+        )
+    except Exception:
+        return None
+    if (
+        _manifest_is_valid(candidate)
+        and candidate.get("format_version") == MANIFEST_FORMAT_VERSION
+        and INDEX_FILE_PATTERN.fullmatch(str(candidate.get("index_file", "")))
+    ):
+        return candidate
+    return None
+
+
 def index_status(db: Session) -> dict[str, Any]:
     manifest = read_manifest()
+    if manifest is None:
+        manifest = _read_snapshot_manifest(db)
     settings = embedding_settings()
 
     active = db.scalar(

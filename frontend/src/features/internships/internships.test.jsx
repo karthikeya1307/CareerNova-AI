@@ -72,6 +72,8 @@ describe("Browse internships", () => {
 
     await user.type(screen.getByLabelText("Keyword"), " analyst ");
     await user.type(screen.getByLabelText("Skill"), "Python");
+    expect(screen.getByPlaceholderText("Search by title, company or description")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("e.g. Python, Java, React")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => expect(calls.at(-1)).toMatchObject({ q: "analyst", skill: "Python" }));
 
