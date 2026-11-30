@@ -33,6 +33,8 @@ INVITATIONS = "d8e4b2c6a9f1"
 JOBS_P3 = "e1f3a5c7b9d2"
 STUDY_DOCS = "f2b4d6a8c0e1"
 PROFILE_VERSIONS = "a7c9e1b3d5f6"
+VECTOR_INDEX_SNAPSHOTS = "c8f1a2b3d4e5"
+READINESS_SNAPSHOTS = "d9e2f3a4b5c6"
 
 
 @pytest.fixture
@@ -60,7 +62,9 @@ def assert_no_drift(config):
 
 def test_single_linear_head(alembic_config):
     script = ScriptDirectory.from_config(alembic_config)
-    assert script.get_heads() == [PROFILE_VERSIONS]
+    assert script.get_heads() == [READINESS_SNAPSHOTS]
+    assert script.get_revision(READINESS_SNAPSHOTS).down_revision == VECTOR_INDEX_SNAPSHOTS
+    assert script.get_revision(VECTOR_INDEX_SNAPSHOTS).down_revision == PROFILE_VERSIONS
     assert script.get_revision(PROFILE_VERSIONS).down_revision == STUDY_DOCS
     assert script.get_revision(STUDY_DOCS).down_revision == JOBS_P3
     assert script.get_revision(JOBS_P3).down_revision == INVITATIONS
@@ -344,7 +348,7 @@ def test_phase8_downgrade_protects_data_and_keeps_message_text(alembic_config):
     with pytest.raises(RuntimeError, match="Refusing to downgrade Phase 8"):
         command.downgrade(alembic_config, PHASE_7)
     with database.engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == PROFILE_VERSIONS  # unchanged head
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == READINESS_SNAPSHOTS  # unchanged head
         assert conn.execute(text("SELECT count(*) FROM messages WHERE intent IS NOT NULL")).scalar() == 2
 
     alembic_config.cmd_opts = argparse.Namespace(x=["phase8_allow_data_loss=true"])
@@ -470,7 +474,7 @@ def test_invitations_downgrade_protects_outstanding_invitations(alembic_config):
     with pytest.raises(RuntimeError, match="Refusing to downgrade the invitations migration"):
         command.downgrade(alembic_config, ACCOUNT_SECURITY)
     with database.engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == PROFILE_VERSIONS   # unchanged
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == READINESS_SNAPSHOTS   # unchanged
         assert conn.execute(text("SELECT count(*) FROM user_invitations")).scalar() == 1
 
     alembic_config.cmd_opts = argparse.Namespace(x=["invitations_allow_data_loss=true"])

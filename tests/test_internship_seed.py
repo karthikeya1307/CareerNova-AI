@@ -209,7 +209,7 @@ def test_manage_seed_command_dry_run_and_apply(db_session, capsys):
     assert manage.main(["seed-internships"]) == 0
     out = capsys.readouterr().out
     assert "DRY RUN" in out and "180 would be created" in out
-    assert "career_companion_test" in out
+    assert db_session.bind.url.database in out
     assert count(db_session, Internship) == 0
 
     assert manage.main(["seed-internships", "--apply"]) == 0

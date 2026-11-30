@@ -356,6 +356,41 @@ def download_embedding_model_command() -> int:
     return 0
 
 
+def prepare_onnx_model_command() -> int:
+    from backend.services import embeddings
+
+    try:
+        path = embeddings.prepare_onnx_model()
+    except embeddings.EmbeddingError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(f"ONNX embedding model ready (384-d) in: {path}")
+    return 0
+
+
+def verify_onnx_artifacts_command(require_index: bool = False) -> int:
+    import numpy as np
+
+    from backend.services import embeddings, vector_index
+
+    try:
+        path = embeddings.local_onnx_path()
+        embedder = embeddings.OnnxEmbedder(model_dir=path)
+        vec = embedder.embed(["artifact check"])
+        if vec.shape != (1, embeddings.DEFAULT_DIMENSION) or vec.dtype != np.float32 or not np.isfinite(vec).all():
+            raise embeddings.EmbeddingError("ONNX artifact check returned invalid vectors.")
+        if require_index:
+            loaded = vector_index.load_index()
+            vector_index.ensure_compatible(loaded.manifest, embedder)
+            print(f"ONNX artifacts and index OK: model={path}, indexed={loaded.manifest['count']}")
+        else:
+            print(f"ONNX artifacts OK: model={path} (index check skipped)")
+    except (embeddings.EmbeddingError, vector_index.VectorIndexError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def email_check(send_test_to: str | None = None) -> int:
     """Validate the email configuration (no secrets printed). Optionally send one test message
     in the configured EMAIL_MODE (in smtp mode this sends a real email)."""
@@ -454,6 +489,16 @@ def main(argv: list[str] | None = None) -> int:
     subparsers.add_parser(
         "download-embedding-model", help="One-time download of the pinned model"
     )
+    subparsers.add_parser(
+        "prepare-onnx-model", help="Export the pinned local model to ONNX (model.onnx + tokenizer.json)"
+    )
+    verify_onnx_parser = subparsers.add_parser(
+        "verify-onnx-artifacts", help="Verify local ONNX model files (and optionally the vector index)"
+    )
+    verify_onnx_parser.add_argument(
+        "--require-index", action="store_true",
+        help="Also verify manifest.json and the .npz vector index exist and match the ONNX embedder",
+    )
     parse_cmd = subparsers.add_parser(
         "parse-resume", help="Run the regex, LLM or hybrid parser on a PDF/DOCX/ODT file and print JSON (nothing saved)"
     )
@@ -482,6 +527,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "download-embedding-model":
         return download_embedding_model_command()
+
+    if args.command == "prepare-onnx-model":
+        return prepare_onnx_model_command()
+
+    if args.command == "verify-onnx-artifacts":
+        return verify_onnx_artifacts_command(require_index=args.require_index)
 
     if args.command == "set-role":
         return set_role(args.email, args.role)

@@ -143,7 +143,7 @@ def test_admin_create_normalizes_skills(client, admin):
     assert data["required_skills"] == ["FastAPI", "PostgreSQL", "Python"]
     assert set(data["preferred_skills"]) == {"Docker", "Antigravity"}
     categories = {s["name"]: s["category"] for s in data["skills"]}
-    assert categories["Antigravity"] == "other"
+    assert categories["Antigravity"] == "tool"
 
 
 @pytest.mark.parametrize("change", [

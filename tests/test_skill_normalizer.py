@@ -77,8 +77,8 @@ def test_noise_is_dropped(raw):
 
 
 def test_unknown_skill_is_kept_as_other():
-    skill = normalize_skill("  Antigravity  ")
-    assert skill.name == "Antigravity"
+    skill = normalize_skill("  QuantumWidget  ")
+    assert skill.name == "QuantumWidget"
     assert skill.category == CATEGORY_OTHER
     assert skill.is_known is False
 

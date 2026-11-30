@@ -4,8 +4,11 @@
 # Database: Neon PostgreSQL (DB_* values + DB_SSLMODE=require). See DEPLOYMENT_AND_HANDOVER_GUIDE.md section 7.
 #
 # Free-plan facts this file is built around (render.com/docs/free):
-#   * 512 MB RAM -> the local AI embedding model is NOT downloaded; search and matching use the tested
-#     keyword fallback (PyTorch is never loaded when the model is absent).
+#   * 512 MB RAM -> semantic embeddings use local ONNX Runtime (EMBEDDING_PROVIDER=onnx) with
+#     MALLOC_ARENA_MAX=2 and single-worker Uvicorn; PyTorch is never imported at runtime.
+#     Note: the semantic index (backend/data/faiss_index/) is NOT rebuilt automatically against Neon
+#     during build; run an authenticated admin index rebuild or controlled rebuild-index --apply
+#     separately after deploy if the index is not yet built.
 #   * No pre-deploy command and no shell -> the database step runs in the build (Render's advice for free
 #     services): backend/deploy_db.py creates a fresh database or applies normal Alembic upgrades.
 #   * No persistent disk -> uploaded files (resumes, profile pictures) are lost on every deploy/restart;
@@ -21,6 +24,9 @@ services:
     buildCommand: >-
       pip install --upgrade pip &&
       pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt &&
+      python -m backend.manage download-embedding-model &&
+      python -m backend.manage prepare-onnx-model &&
+      python -m backend.manage verify-onnx-artifacts &&
       python -m backend.deploy_db --seed-if-empty
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
     healthCheckPath: /health
@@ -56,3 +62,7 @@ services:
         value: CareerNova AI
       - key: LLM_PROVIDER
         value: none            # "groq" after adding YOUR GROQ_API_KEY; Ollama is not available on Render
+      - key: EMBEDDING_PROVIDER
+        value: onnx
+      - key: MALLOC_ARENA_MAX
+        value: "2"

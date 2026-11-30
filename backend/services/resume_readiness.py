@@ -1,4 +1,4 @@
-"""General Resume Readiness score (0-100), algorithm ``readiness-v1``.
+"""General Resume Readiness score (0-100), algorithm ``readiness-v2``.
 
 A transparent check of how complete and well-evidenced a resume is, independent of any job.
 It is NOT a prediction of any particular employer's applicant-tracking system and does not
@@ -23,13 +23,33 @@ Shares are computed per entry, so empty or one-word entries earn nothing. Labels
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
-from datetime import date
+from datetime import date, datetime, timezone
+from functools import lru_cache
+from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError, ProgrammingError
+from sqlalchemy.orm import Session
+
+from backend.models import Resume, ResumeExtraction, ResumeReadinessSnapshot
 from backend.services.compatibility import classify_degree
 from backend.services.resume_insights import _text, analyze, parse_dates
+from backend.services.skill_normalizer import SKILL_ALIASES, normalize_skill
 
-ALGORITHM = "readiness-v1"
+ALGORITHM = "readiness-v2"
+DEFAULT_REFERENCE_DATE = date(2026, 1, 1)
+
+
+def extraction_reference_date(created_at: datetime | None) -> date:
+    """Return a deterministic UTC calendar date for an extraction timestamp."""
+    if created_at is None:
+        return DEFAULT_REFERENCE_DATE
+    if created_at.tzinfo is not None:
+        return created_at.astimezone(timezone.utc).date()
+    return created_at.date()
 DISCLAIMER = ("General resume readiness based on completeness and evidence in your resume. It is not a "
               "prediction of any specific employer's applicant-tracking system and does not guarantee an interview.")
 ACTION_VERBS = re.compile(
@@ -74,13 +94,50 @@ def _share(items: list[str], test) -> float:
     return sum(1 for i in items if test(i)) / len(items) if items else 0.0
 
 
+@lru_cache(maxsize=1)
+def _aliases_by_canonical() -> dict[str, tuple[str, ...]]:
+    grouped: dict[str, list[str]] = {}
+    for alias, canonical in SKILL_ALIASES.items():
+        if len(alias) >= 2:
+            grouped.setdefault(canonical, []).append(alias)
+    return {k: tuple(v) for k, v in grouped.items()}
+
+
+def _skill_variants(skill: str) -> list[str]:
+    """Return the raw skill plus canonical name and safe aliases for evidence matching."""
+    variants: list[str] = [skill]
+    seen = {skill.casefold()}
+    norm = normalize_skill(skill)
+    if norm is not None and norm.is_known:
+        if norm.name.casefold() not in seen:
+            seen.add(norm.name.casefold())
+            variants.append(norm.name)
+        for alias in _aliases_by_canonical().get(norm.name, ()):
+            if alias.casefold() not in seen:
+                seen.add(alias.casefold())
+                variants.append(alias)
+    return variants
+
+
 def _mentions(skill: str, text: str) -> bool:
-    return re.search(rf"(?<![\w+#.]){re.escape(skill.lower())}(?![\w+#])", text.lower()) is not None
+    if not text or not skill:
+        return False
+    lowered = text.lower()
+    for variant in _skill_variants(skill):
+        if re.search(rf"(?<![\w+#.]){re.escape(variant.lower())}(?![\w+#])", lowered) is not None:
+            return True
+    return False
+
+
+def _extracted_data_hash(data: dict) -> str:
+    canonical = json.dumps(data, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def score_resume(data: dict, today: date | None = None) -> dict:
     data = data or {}
-    insights = analyze(data, today)
+    ref_date = today or DEFAULT_REFERENCE_DATE
+    insights = analyze(data, ref_date)
     s = insights["sections"]
     skills = [str(x).strip() for x in data.get("skills") or [] if str(x).strip()]
     experience = [_text(e) for e in (data.get("work_experience") or []) + (data.get("internships") or []) if _text(e)]
@@ -130,7 +187,7 @@ def score_resume(data: dict, today: date | None = None) -> dict:
     exp = Category("experience", "Experience and internships", 15)
     if experience:
         exp.award(5, f"{len(experience)} experience/internship entr{'y' if len(experience) == 1 else 'ies'}")
-        dated = _share(experience, lambda t: bool(parse_dates(t, today)))
+        dated = _share(experience, lambda t: bool(parse_dates(t, ref_date)))
         exp.partial(4 * dated, 4, "Entries with dates", "Add start and end dates (e.g. Jun 2024 - Aug 2024) to each role." if dated < 1 else None)
         verbs = _share(experience, lambda t: bool(ACTION_VERBS.search(t)))
         exp.partial(3 * verbs, 3, "Entries describing what you did with action verbs",
@@ -182,10 +239,14 @@ def score_resume(data: dict, today: date | None = None) -> dict:
                                                   *(() if achievements else ("Add achievements such as awards, hackathons or rankings.",)))
 
     # 8. Formatting and readability (10)
+    # Use found-section parsing quality (excluding missing-field core_share) so absent contact fields
+    # like full_name are penalized once in Contact rather than double-penalized in Formatting.
     fmt = Category("formatting", "Formatting and readability", 10)
-    fmt.partial(5 * insights["overall_confidence"], 5, f"Parsing confidence {round(insights['overall_confidence'] * 100)}%",
+    found_confidences = [sec["confidence"] for sec in s.values() if sec["found"]]
+    section_parse_quality = (sum(found_confidences) / len(found_confidences)) if found_confidences else 0.0
+    fmt.partial(5 * section_parse_quality, 5, f"Parsing confidence {round(section_parse_quality * 100)}%",
                 "Use clear section headings (Skills, Education, Experience, Projects) and a simple one- or two-column layout."
-                if insights["overall_confidence"] < 0.85 else None)
+                if section_parse_quality < 0.85 else None)
     warnings = insights["warnings"]
     has_content = bool(skills or experience or projects or education)   # absence of content earns nothing
     fmt.partial(max(0.0, 2 - 0.5 * len(warnings)) if has_content else 0.0, 2, "No parsing warnings" if not warnings else f"{len(warnings)} parsing warning(s)",
@@ -203,6 +264,14 @@ def score_resume(data: dict, today: date | None = None) -> dict:
                                                else "Contact details look incomplete or malformed",
                                                *(() if clean_contact else ("Put email and phone on their own line in a standard format.",)))
 
+    parsing_uncertainty = bool(has_content and insights["overall_confidence"] < 0.7)
+    parsing_note = (
+        "Some core fields or sections look incomplete relative to the rest of the resume; "
+        "verify whether details were omitted or missed during parsing."
+        if parsing_uncertainty
+        else None
+    )
+
     categories = [contact, structure, skills_cat, exp, proj, edu, extra, fmt]
     total = round(sum(c.score for c in categories))
     label = next(name for threshold, name in LABELS if total >= threshold)
@@ -218,11 +287,106 @@ def score_resume(data: dict, today: date | None = None) -> dict:
         "algorithm": ALGORITHM,
         "score": total,
         "label": label,
+        "reference_date": ref_date.isoformat(),
+        "extracted_data_hash": _extracted_data_hash(data),
         "categories": [c.as_dict() for c in categories],
         "strengths": strengths,
         "weaknesses": weaknesses,
         "recommendations": recommendations[:8],
-        "parsing": {k: insights[k] for k in ("overall_confidence", "missing_core_fields",
-                                             "missing_recommended_sections", "warnings", "total_experience_months")},
+        "parsing": {
+            **{k: insights[k] for k in ("overall_confidence", "missing_core_fields",
+                                         "missing_recommended_sections", "warnings", "total_experience_months")},
+            "parsing_uncertainty": parsing_uncertainty,
+            "parsing_note": parsing_note,
+        },
         "disclaimer": DISCLAIMER,
+    }
+
+
+def _is_missing_snapshot_table_error(exc: DBAPIError) -> bool:
+    orig = getattr(exc, "orig", None)
+    if getattr(orig, "pgcode", None) == "42P01":
+        return True
+    msg = f"{orig or exc}".lower()
+    return "resume_readiness_snapshots" in msg and (
+        "does not exist" in msg or "no such table" in msg
+    )
+
+
+def get_or_create_readiness_snapshot(
+    db: Session,
+    resume: Resume,
+    extraction: ResumeExtraction,
+    algorithm_version: str | None = None,
+    *,
+    commit: bool = True,
+) -> dict[str, Any]:
+    """Return a deterministic readiness report, reusing or persisting a DB snapshot.
+
+    Set ``commit=False`` when calling inside an outer multi-step transaction so
+    snapshot insertion only flushes within a savepoint and does not commit early.
+    Gracefully falls back to calculating without persistence when the
+    ``resume_readiness_snapshots`` table has not been migrated yet.
+    """
+    if extraction.resume_id != resume.resume_id:
+        raise ValueError("Extraction does not belong to the specified resume.")
+
+    ref_date = extraction_reference_date(extraction.created_at)
+    data = extraction.extracted_data or {}
+    report = score_resume(data, today=ref_date)
+
+    alg = algorithm_version or ALGORITHM
+    data_hash = report["extracted_data_hash"]
+    ref_iso = report["reference_date"]
+
+    def _find_existing() -> ResumeReadinessSnapshot | None:
+        return db.scalar(
+            select(ResumeReadinessSnapshot).where(
+                ResumeReadinessSnapshot.resume_id == resume.resume_id,
+                ResumeReadinessSnapshot.extraction_id == extraction.extraction_id,
+                ResumeReadinessSnapshot.algorithm_version == alg,
+                ResumeReadinessSnapshot.extracted_data_hash == data_hash,
+                ResumeReadinessSnapshot.reference_date == ref_iso,
+            )
+        )
+
+    try:
+        existing = _find_existing()
+        if existing is None:
+            try:
+                with db.begin_nested():
+                    snap = ResumeReadinessSnapshot(
+                        resume_id=resume.resume_id,
+                        extraction_id=extraction.extraction_id,
+                        algorithm_version=alg,
+                        score=report["score"],
+                        label=report["label"],
+                        categories=report["categories"],
+                        extracted_data_hash=data_hash,
+                        reference_date=ref_iso,
+                    )
+                    db.add(snap)
+                    db.flush()
+                if commit:
+                    db.commit()
+                existing = snap
+            except IntegrityError:
+                existing = _find_existing()
+                if existing is None:
+                    raise
+    except (OperationalError, ProgrammingError) as exc:
+        if not _is_missing_snapshot_table_error(exc):
+            raise
+        if commit:
+            db.rollback()
+        return report
+
+    return {
+        **report,
+        "algorithm": existing.algorithm_version,
+        "score": existing.score,
+        "label": existing.label,
+        "categories": existing.categories,
+        "extracted_data_hash": existing.extracted_data_hash,
+        "reference_date": existing.reference_date,
     }

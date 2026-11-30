@@ -76,15 +76,31 @@ export default function BrowseInternships() {
         <form
           role="search"
           aria-label="Search internships"
-          className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] md:items-end"
+          className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] md:items-start"
           onSubmit={(event) => {
             event.preventDefault();
             update({ q: keyword.trim(), skill: skill.trim() });
           }}
         >
-          <Input label="Keyword" type="search" placeholder="Title, company or description" maxLength={KEYWORD_MAX} value={keyword} onChange={(e) => setKeyword(e.target.value)} />
-          <Input label="Skill" type="search" placeholder="e.g. Python" maxLength={60} value={skill} onChange={(e) => setSkill(e.target.value)} />
-          <Button type="submit" className="md:mb-0">
+          <Input
+            label="Keyword"
+            type="search"
+            placeholder="Search by title, company or description"
+            hint="Matches title, company name or description."
+            maxLength={KEYWORD_MAX}
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+          <Input
+            label="Skill"
+            type="search"
+            placeholder="e.g. Python, Java, React"
+            hint="Matches required or preferred internship skills."
+            maxLength={60}
+            value={skill}
+            onChange={(e) => setSkill(e.target.value)}
+          />
+          <Button type="submit" className="md:mt-[26px]">
             <Icon name="target" className="h-4 w-4" />
             Search
           </Button>

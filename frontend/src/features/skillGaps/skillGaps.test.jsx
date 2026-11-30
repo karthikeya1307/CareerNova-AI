@@ -335,6 +335,8 @@ describe("Internship skill gap", () => {
     server.use(
       http.get("/api/resumes/", () => HttpResponse.json([RESUME])),
       http.get("/api/skill-gaps/resumes/11/internships/99", () => HttpResponse.json(GAP)),
+      http.get("/api/skill-gaps/resumes/11/internships/99/roadmap", () =>
+        HttpResponse.json({ resume_id: 11, internship_id: 99, steps: [], progress: { total: 0, completed: 0, percent: 100 } })),
       http.get("/api/matches/resumes/11/internships/99", () => HttpResponse.json(MATCH)),
     );
   }

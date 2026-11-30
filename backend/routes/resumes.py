@@ -49,7 +49,11 @@ from backend.schemas.resume_schema import (
 
 from backend.services.resume_insights import analyze as analyze_resume
 from backend.services.resume_parser import parse_resume_file
-from backend.services.resume_readiness import score_resume
+from backend.services.resume_readiness import (
+    extraction_reference_date,
+    get_or_create_readiness_snapshot,
+    score_resume,
+)
 from backend.services.resume_skills import (
     get_resume_skill_rows,
     sync_resume_skills
@@ -898,11 +902,12 @@ def get_resume_analysis(
 ):
     resume = get_owned_resume(db, resume_id, current_user)
     extraction = require_extraction(db, resume)
+    ref_date = extraction_reference_date(extraction.created_at)
     return {
         "resume_id": resume.resume_id,
         "parser_type": extraction.parser_type,
         "corrected": extraction.parser_type == USER_CORRECTED,
-        **analyze_resume(extraction.extracted_data or {}),
+        **analyze_resume(extraction.extracted_data or {}, today=ref_date),
     }
 
 
@@ -941,7 +946,7 @@ def get_resume_readiness(
         "scored_at": extraction.created_at,
         "basis": "resume_content",       # only the extracted resume content; profile details are not used
         "same_content_as": same_content,
-        **score_resume(data),
+        **get_or_create_readiness_snapshot(db, resume, extraction),
     }
 
 

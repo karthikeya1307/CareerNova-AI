@@ -206,8 +206,8 @@ def test_resume_deleted_during_matching_returns_409(client, student, monkeypatch
 
     original = matching_agent.find_candidates
 
-    def delete_resume_midway(db, context, semantic, work_mode, now):
-        result = original(db, context, semantic, work_mode, now)
+    def delete_resume_midway(db, context, semantic, work_mode, now, *args, **kwargs):
+        result = original(db, context, semantic, work_mode, now, *args, **kwargs)
         with database.engine.begin() as connection:   # a separate request
             connection.execute(sql_delete(Resume).where(Resume.resume_id == student["resume_id"]))
         return result

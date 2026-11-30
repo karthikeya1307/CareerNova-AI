@@ -65,11 +65,15 @@ SECTION_ALIASES: dict[str, list[str]] = {
         "personal projects",
         "project experience",
         "project details",
+        "key projects",
+        "major projects",
+        "selected projects",
     ],
     "internships": [
         "internship",
         "internships",
         "internship experience",
+        "industrial training",
     ],
     "certifications": [
         "certifications",
@@ -77,6 +81,14 @@ SECTION_ALIASES: dict[str, list[str]] = {
         "licenses and certifications",
         "certification",
         "professional certifications",
+        "professional certificates",
+        "online certifications",
+        "technical certifications",
+        "relevant certifications",
+        "courses and certifications",
+        "certifications and courses",
+        "certificates and courses",
+        "certificates and trainings",
     ],
     "languages": [
         "languages",
@@ -89,16 +101,38 @@ SECTION_ALIASES: dict[str, list[str]] = {
         "accomplishments",
         "honors and awards",
     ],
+    "additional_information": [
+        "additional information",
+        "additional details",
+        "extracurricular activities",
+        "extracurricular",
+        "co-curricular activities",
+        "cocurricular activities",
+        "leadership and activities",
+        "leadership experience",
+        "campus leadership",
+        "student leadership",
+        "positions of responsibility",
+        "position of responsibility",
+        "volunteering",
+        "volunteer experience",
+        "leadership",
+        "activities",
+    ],
     "skills": [
         "skills",
         "key skills",
         "core competencies",
         "areas of expertise",
         "skill set",
+        "skills summary",
     ],
     "technical_skills": [
         "technical skills",
         "technical proficiency",
+        "technical expertise",
+        "tech stack",
+        "tools and technologies",
     ],
     "soft_skills": [
         "soft skills",
@@ -109,6 +143,12 @@ SECTION_ALIASES: dict[str, list[str]] = {
         "publications",
         "publication",
         "research publications",
+        "research and publications",
+        "academic publications",
+        "selected publications",
+        "research papers",
+        "research work",
+        "papers",
     ],
 }
 
@@ -152,7 +192,7 @@ def _detect_heading(line: str) -> tuple[str | None, str]:
     )
 
     for alias in aliases:
-        pattern = rf"^{re.escape(alias)}(?=$|\s*[:|–—-])"
+        pattern = rf"^{re.escape(alias)}(?=$|\s*[:|–—/&])"
 
         match = re.match(
             pattern,
@@ -166,8 +206,18 @@ def _detect_heading(line: str) -> tuple[str | None, str]:
         section = HEADING_LOOKUP[normalize_heading(alias)]
 
         remainder = value[match.end():].strip(
-            " :|–—-\t"
+            " :|–—-/\t"
         )
+        # Compound headings like "Technical Skills & Tools" have no inline content;
+        # however, "Leadership & Club Activities: Member of ..." has inline content after ":".
+        if remainder.startswith("&"):
+            if ":" in remainder:
+                _, after_colon = remainder.split(":", 1)
+                remainder = after_colon.strip()
+            else:
+                remainder = ""
+        elif len(remainder.split()) <= 3 and normalize_heading(remainder) in {"tools", "technologies", "frameworks", "platforms", "certifications", "interests"}:
+            remainder = ""
 
         # A date next to a heading is not section content.
         if re.fullmatch(
@@ -245,18 +295,35 @@ def split_columns(fragments: list[tuple[float, float, str]], width: float) -> li
 
 
 def page_text(page: Any) -> str:
-    """Plain extraction, or column-by-column reading order when the page is laid out in
-    two columns AND that order recognises at least as many section headings."""
+    """Plain extraction, column-by-column reading order for two-column pages, or
+    fragment-reconstructed lines when plain extraction splits words onto separate lines."""
     plain = page.extract_text() or ""
     try:
         fragments = _page_fragments(page)
         columns = split_columns(fragments, float(page.mediabox.width))
     except Exception:
         return plain
-    if not columns:
-        return plain
-    ordered = "\n".join("\n".join(_lines_from(column)) for column in columns)
-    return ordered if count_headings(ordered) >= max(1, count_headings(plain)) else plain
+    if columns:
+        ordered = "\n".join("\n".join(_lines_from(column)) for column in columns)
+        if count_headings(ordered) >= max(1, count_headings(plain)):
+            return ordered
+    if fragments:
+        reconstructed = "\n".join(_lines_from(fragments))
+        plain_lines = [ln.strip() for ln in plain.splitlines() if ln.strip()]
+        recon_lines = [ln.strip() for ln in reconstructed.splitlines() if ln.strip()]
+        if recon_lines:
+            avg_words = (
+                sum(len(ln.split()) for ln in plain_lines) / len(plain_lines)
+                if plain_lines
+                else 0.0
+            )
+            if not plain_lines or (
+                len(plain_lines) >= 2 * len(recon_lines)
+                and avg_words < 2.2
+                and count_headings(reconstructed) >= 1
+            ):
+                return reconstructed
+    return plain
 
 
 def extract_pdf_text(file_bytes: bytes) -> str:
@@ -763,6 +830,13 @@ def extract_contact_information(
 # 8. FULL NAME EXTRACTION
 # ============================================================
 
+NAME_EXCLUDE_WORDS = re.compile(
+    r"\b(?:university|college|institute|school|academy|polytechnic|pvt|ltd|inc|corp|llc|"
+    r"technologies|solutions|systems|resume|curriculum|vitae|profile|summary|engineer|developer)\b",
+    re.IGNORECASE,
+)
+
+
 def extract_full_name(
     text: str,
 ) -> str | None:
@@ -776,39 +850,43 @@ def extract_full_name(
         if line.strip()
     ]
 
-    for line in lines[:15]:
+    contact_start = re.compile(
+        r"\s+(?:\S+@\S+|https?://\S+|www\.\S+|linkedin\.com\S*|github\.com\S*|"
+        r"(?:email|mail|phone|mobile|tel|linkedin|github)\s*[:\-]|\+?\d[\d\s()\-]{6,})",
+        re.IGNORECASE,
+    )
 
-        if "@" in line:
-            continue
+    for line in lines[:25]:
+        # Support compact headers separated by pipes, bullets, dashes, or wide spacing
+        segments = re.split(r"\s*[|•—–]\s*|\s{2,}", line)
+        for segment in segments:
+            trimmed = contact_start.split(segment, maxsplit=1)[0]
+            candidate = re.sub(r"^(?:full\s+)?name\s*[:\-–—]\s*", "", trimmed, flags=re.IGNORECASE)
+            candidate = re.sub(r"^[•▪*\uf000-\uf8ff-]+\s*", "", candidate).strip(" ,;:")
+            lowered = candidate.lower()
+            if (
+                not candidate
+                or "@" in candidate
+                or "http" in lowered
+                or "linkedin" in lowered
+                or "github" in lowered
+                or re.search(r"\.(?:com|in|org|io|net|dev)\b", lowered)
+                or re.search(r"\d", candidate)
+            ):
+                continue
 
-        if "http" in line.lower():
-            continue
+            words = candidate.split()
+            if not 2 <= len(words) <= 5:
+                continue
 
-        if re.search(r"\d", line):
-            continue
+            if normalize_heading(candidate) in excluded or NAME_EXCLUDE_WORDS.search(candidate):
+                continue
 
-        candidate = re.sub(
-            r"^[•▪*-]+\s*",
-            "",
-            line,
-        ).strip()
-
-        words = candidate.split()
-
-        if not 2 <= len(words) <= 5:
-            continue
-
-        if normalize_heading(candidate) in excluded:
-            continue
-
-        if all(
-            re.fullmatch(
-                r"[A-Za-z][A-Za-z'.-]*",
-                word,
-            )
-            for word in words
-        ):
-            return candidate
+            if all(
+                re.fullmatch(r"[^\W\d_][^\W\d_'.-]*", word, flags=re.UNICODE)
+                for word in words
+            ):
+                return candidate
 
     return None
 
@@ -901,23 +979,27 @@ def extract_skill_list(
 
         for line in section_text.splitlines():
 
-            value = line.strip().lstrip(
-                "•▪*- "
-            ).strip()
+            value = re.sub(r"^[•▪*\uf000-\uf8ff\-–—]+\s*", "", line.strip()).strip()
 
             if not value:
                 continue
 
-            # Remove labels such as Programming Languages:.
+            # Remove category labels such as "Programming:", "AI/ML:", "Cloud & Tools -".
             if ":" in value:
-
-                label, remainder = value.split(
-                    ":",
-                    1,
-                )
-
+                label, remainder = value.split(":", 1)
                 if len(label.split()) <= 5:
                     value = remainder.strip()
+            else:
+                dash_label = re.match(r"^([^–—-]{2,40}?)\s+[–—-]\s+(.+)$", value)
+                if dash_label and len(dash_label.group(1).split()) <= 5:
+                    value = dash_label.group(2).strip()
+
+            if not value:
+                continue
+
+            # Unwrap parenthesized groups like "Python (NumPy, Pandas)" -> "Python, NumPy, Pandas"
+            # so nested commas don't produce broken "(" / ")" fragments.
+            value = re.sub(r"\s*\(\s*([^()]{1,80})\s*\)", r", \1", value)
 
             parts = re.split(
                 r"[,;|•▪]+",
@@ -927,7 +1009,7 @@ def extract_skill_list(
             for part in parts:
 
                 skill = part.strip().strip(
-                    "-–— "
+                    "-–—()[] "
                 )
 
                 if not skill:
@@ -969,11 +1051,30 @@ def _classify_skills(
 
         if skill.casefold() in SOFT_SKILL_KEYWORDS:
 
-            if skill not in soft:
+            if skill.casefold() not in {s.casefold() for s in soft}:
                 soft.append(skill)
 
-        elif skill not in technical:
+        elif skill.casefold() not in {s.casefold() for s in technical}:
             technical.append(skill)
+
+    # Only fall back to skill_mentions() when no explicit Skills section yielded skills;
+    # otherwise prose/certification phrases like "Google Data Analytics" or "Built REST APIs"
+    # pollute the candidate's explicit skills list.
+    if not technical and not soft:
+        from backend.services.fact_check import skill_mentions
+
+        evidence_blob = "\n".join(
+            sections.get(key, "")
+            for key in ("projects", "work_experience", "internships")
+            if sections.get(key)
+        )
+        if evidence_blob:
+            seen_tech = {s.casefold() for s in technical}
+            for mentioned in sorted(skill_mentions(evidence_blob), key=str.casefold):
+                key = mentioned.casefold()
+                if key not in seen_tech:
+                    seen_tech.add(key)
+                    technical.append(mentioned)
 
     all_skills = extract_skill_list(
         "\n".join(
@@ -994,7 +1095,22 @@ def _classify_skills(
 
 INSTITUTION_PATTERN = re.compile(
     r"\b(?:university|college|institute|school|academy|"
-    r"polytechnic|junior college|high school)\b",
+    r"polytechnic|junior college|high school|iit|nit|iiit|bits)\b",
+    re.IGNORECASE,
+)
+
+DEGREE_CUE_PATTERN = re.compile(
+    r"\b(?:B\.?\s?Tech|B\.?\s?E\.?|B\.?\s?Sc|B\.?\s?Com|B\.?\s?C\.?A|B\.?\s?B\.?A|B\.?\s?A\.?|"
+    r"M\.?\s?Tech|M\.?\s?E\.?|M\.?\s?Sc|M\.?\s?C\.?A|M\.?\s?B\.?A|M\.?\s?A\.?|Ph\.?\s?D|"
+    r"Bachelor(?:'s)?|Master(?:'s)?|Diploma|Intermediate|Senior Secondary|Higher Secondary|"
+    r"HSC|SSC|12th|10th|Class\s+(?:X|XII))\b",
+    re.IGNORECASE,
+)
+
+ROLE_HEADER_PATTERN = re.compile(
+    r"\b(?:intern|internship|engineer|developer|analyst|associate|assistant|manager|"
+    r"consultant|designer|scientist|trainee|lead|executive|specialist|administrator|"
+    r"tester|architect)\b",
     re.IGNORECASE,
 )
 
@@ -1042,9 +1158,118 @@ def extract_entries(
 def extract_education_entries(
     section_text: str,
 ) -> list[dict[str, Any]]:
-    """Extract separate education records."""
+    """Extract coherent education records without splitting degree/institution lines."""
 
-    return extract_entries(section_text)
+    if not section_text or not section_text.strip():
+        return []
+
+    lines = [
+        line.strip()
+        for line in section_text.splitlines()
+        if line.strip()
+    ]
+
+    groups: list[list[str]] = []
+    current: list[str] = []
+
+    for line in lines:
+        if not current:
+            current.append(line)
+            continue
+
+        is_continuation = bool(
+            re.match(
+                r"^(?:board\s+of|affiliated\s+to|relevant\s+coursework|coursework|"
+                r"specialization|major|minor|honors|cgpa|gpa|percentage|grade|score)\b",
+                line,
+                re.IGNORECASE,
+            )
+        )
+        cur_text = " ".join(current)
+        cur_has_deg = bool(DEGREE_CUE_PATTERN.search(cur_text))
+        cur_has_inst = bool(INSTITUTION_PATTERN.search(cur_text))
+        cur_has_date_or_grade = bool(re.search(r"\b(?:19|20)\d{2}\b|cgpa|gpa|%", cur_text, re.IGNORECASE))
+
+        line_has_deg = bool(DEGREE_CUE_PATTERN.search(line))
+        line_has_inst = bool(INSTITUTION_PATTERN.search(line))
+
+        starts_new = (
+            not is_continuation
+            and (
+                (line_has_deg and (cur_has_deg or (cur_has_inst and cur_has_date_or_grade)))
+                or (line_has_inst and cur_has_inst and (cur_has_deg or cur_has_date_or_grade))
+            )
+        )
+        if starts_new:
+            groups.append(current)
+            current = []
+        current.append(line)
+
+    if current:
+        groups.append(current)
+
+    return [
+        {"details": "\n".join(group)}
+        for group in groups
+        if group
+    ]
+
+
+def extract_experience_entries(
+    section_text: str,
+) -> list[dict[str, Any]]:
+    """Group work experience / internship lines into one entry per role."""
+
+    if not section_text or not section_text.strip():
+        return []
+
+    lines = [
+        line.strip()
+        for line in section_text.splitlines()
+        if line.strip()
+    ]
+
+    groups: list[list[str]] = []
+    current: list[str] = []
+
+    for line in lines:
+        if not current:
+            current.append(line)
+            continue
+
+        has_bullet = bool(re.match(r"^\s*[•▪●◦·‣⁃∙○■□►▶➢➤✓✔➔→\-–—*]+\s*", line))
+        is_action = bool(PROJECT_ACTION_PATTERN.match(line.lstrip("•▪*- ").strip()))
+        looks_like_header = (
+            not has_bullet
+            and not is_action
+            and len(line) <= 140
+            and not line.endswith(".")
+            and (
+                bool(DATE_ITEM.search(line))
+                or bool(ROLE_HEADER_PATTERN.search(line))
+                or bool(INSTITUTION_PATTERN.search(line))
+                or bool(re.search(r"\s+(?:at|@)\s+|\s+[|—–]\s+", line, re.IGNORECASE))
+            )
+        )
+        # Only split if current entry already has a header + at least one line or this line itself has date/role+separator
+        if looks_like_header and (
+            len(current) >= 2
+            or bool(DATE_ITEM.search(line))
+            or bool(ROLE_HEADER_PATTERN.search(line))
+        ):
+            groups.append(current)
+            current = []
+
+        current.append(line)
+
+    if current:
+        groups.append(current)
+
+    return [
+        {"details": "\n".join(group)}
+        for group in groups
+        if group
+    ]
 
 
 # ============================================================
@@ -1066,7 +1291,14 @@ PROJECT_ACTION_PATTERN = re.compile(
 
 # Bullet markers as they appear in extracted text (PDF keeps the character; Word list bullets
 # have none, so description lines are also recognised by their wording - see _is_description).
-PROJECT_BULLET = re.compile(r"^\s*(?:[•▪●◦·‣⁃∙○■□►▶➢➤✓✔➔→\-–—*]+|\(?\d{1,2}[.)])\s*")
+PROJECT_BULLET = re.compile(r"^\s*[•▪●◦·‣⁃∙○■□►▶➢➤✓✔➔→▸▪▫⁃\uf000-\uf8ff\-–—*]+\s*")
+NUMBERED_ITEM = re.compile(r"^\s*\(?\d{1,2}[.)]\s*")
+PROJECT_PREFIX = re.compile(r"^(?:project(?:\s+\d+)?)\s*[:\-–—]\s*", re.IGNORECASE)
+NON_TITLE_LABEL = re.compile(
+    r"^(?:features|key\s+features|outcome|outcomes|result|results|impact|architecture|"
+    r"role|responsibilities|summary|overview|description|highlights|objective|goal|scope)\s*:",
+    re.IGNORECASE,
+)
 PROJECT_TITLE_WORDS = re.compile(
     r"\b(?:project|projects|application|app|assistant|optimi[sz]ation|detection|management|prediction|"
     r"platform|system|website|portal|dashboard|tracker|chatbot|bot|analy[sz]er|analysis|classifier|"
@@ -1157,17 +1389,33 @@ def _is_description(text: str, had_bullet: bool) -> bool:
     )
 
 
-def _is_title(text: str, previous_open: bool) -> bool:
+def _is_title(text: str, previous_open: bool, has_current_desc: bool = False) -> bool:
     """A project heading: short, not a sentence, and named like a project (keywords, separators,
     a trailing colon, or Title Case)."""
-    if len(text) > 150 or text.endswith(".") or previous_open:
+    if len(text) > 150 or text.endswith(".") or previous_open or NON_TITLE_LABEL.match(text):
         return False
+    if PROJECT_PREFIX.match(text):
+        return True
     words = re.findall(r"[A-Za-z][\w'&.+#-]*", text)
+    if not words:
+        return False
     capitalised = sum(1 for w in words if w[0].isupper() or w.isupper())
     title_case = 1 <= len(words) <= 12 and capitalised / len(words) >= 0.6
+    has_sep = bool(re.search(r"\s[—–|]\s", text))
+    # Inside an active project that already has description lines, avoid splitting on
+    # lowercase-heavy fragments, metric/continuation lines, or comma-separated tech phrases.
+    if has_current_desc:
+        if re.match(r"^(?:and|or|with|using|for|via|in|on|to|from|by|as|of|that|which)\b", text, re.IGNORECASE):
+            return False
+        if re.match(r"^\d+(?:\.\d+)?[%+x]?\s", text):
+            return False
+        if "," in text and not (has_sep or text.endswith(":") or DATE_ITEM.search(text)):
+            return False
+        if not (has_sep or text.endswith(":") or title_case):
+            return False
     return bool(
         PROJECT_TITLE_WORDS.search(text)
-        or re.search(r"\s[—–|]\s", text)
+        or has_sep
         or text.endswith(":")
         or title_case
     )
@@ -1202,7 +1450,8 @@ def extract_project_entries(
         if not line:
             continue
         bullet = PROJECT_BULLET.match(line)
-        text = line[bullet.end():].strip() if bullet else line
+        numbered = None if bullet else NUMBERED_ITEM.match(line)
+        text = line[bullet.end():].strip() if bullet else (line[numbered.end():].strip() if numbered else line)
         if not text:
             continue
         if normalize_heading(text) in {"publication", "publications"}:
@@ -1211,7 +1460,7 @@ def extract_project_entries(
 
         # A wrapped line continues the previous sentence ("...checkout-counter" / "allocation.").
         if current is not None and current["desc"] and previous_open and not bullet and (
-                text[:1].islower() or not _is_title(text, False)):
+                text[:1].islower() or not _is_title(text, False, bool(current["desc"]))):
             last = current["desc"][-1]
             current["desc"][-1] = (last[:-1] + text) if last.endswith("-") and text[:1].islower() else f"{last} {text}"
             previous_open = _wrapped(current["desc"][-1])
@@ -1219,6 +1468,21 @@ def extract_project_entries(
 
         if TECH_PREFIX.match(text) and current is not None:
             current["tech"].extend(_tech_items(text))
+            previous_open = False
+            continue
+
+        if NON_TITLE_LABEL.match(text) and current is not None:
+            current["desc"].append(text)
+            previous_open = _wrapped(text)
+            continue
+
+        # Explicit "Project: <Title>" prefix always starts a new project (with optional inline stack).
+        if PROJECT_PREFIX.match(text) and not bullet:
+            clean_heading = PROJECT_PREFIX.sub("", text).strip()
+            title, techs = _split_title_and_stack(clean_heading)
+            title = title.rstrip(" :") or title
+            current = start([title])
+            current["tech"].extend(techs)
             previous_open = False
             continue
 
@@ -1230,7 +1494,7 @@ def extract_project_entries(
             previous_open = _wrapped(text)
             continue
 
-        if not _is_description(text, bool(bullet)) and _is_title(text, previous_open):
+        if not _is_description(text, bool(bullet)) and _is_title(text, previous_open, bool(current and current["desc"])):
             title, techs = _split_title_and_stack(text)
             title = title.rstrip(" :") or title          # "Churn Analysis:" -> "Churn Analysis"
             stack_only = not techs and KNOWN_TECH.match(text) and len(_tech_items(text)) >= 2
@@ -1266,8 +1530,110 @@ def extract_project_entries(
 # 13. SIMPLE LIST EXTRACTION
 # ============================================================
 
+def extract_publication_entries(
+    section_text: str,
+) -> list[dict[str, Any]]:
+    """Group publications into one entry per paper/article."""
+
+    if not section_text or not section_text.strip():
+        return []
+
+    lines = [line.strip() for line in section_text.splitlines() if line.strip()]
+    groups: list[list[str]] = []
+    current: list[str] = []
+    current_has_title = False
+    current_has_bullet = False
+
+    for line in lines:
+        bullet = PROJECT_BULLET.match(line)
+        numbered = None if bullet else NUMBERED_ITEM.match(line)
+        clean = (
+            line[bullet.end():].strip()
+            if bullet
+            else (line[numbered.end():].strip() if numbered else line)
+        )
+        if not clean:
+            continue
+
+        if not current:
+            current.append(clean)
+            current_has_title = not bool(bullet)
+            current_has_bullet = bool(bullet)
+            continue
+
+        prev = current[-1]
+        prev_finished = bool(re.search(r"(?:19|20)\d{2}[.)]?$|[.!)]$", prev))
+        if numbered:
+            starts_new = True
+        elif bullet:
+            # Bullets under a publication title belong to that publication;
+            # flat bulleted paper lists still split when the previous bullet ended with a year/period.
+            starts_new = (not current_has_title) and prev_finished
+        else:
+            # A non-bullet line continues a wrapped bullet if it starts lowercase or the previous
+            # bullet did not end a sentence—unless it clearly looks like a new titled entry with a date/separator.
+            looks_like_pub_title = bool(
+                clean[:1].isupper()
+                and (
+                    re.search(r"\|\s*(?:[A-Za-z]{3,9}\.?\s+)?(?:19|20)\d{2}", clean)
+                    or re.search(r"\([^)]+\)\s*\|", clean)
+                )
+            )
+            is_continuation = (not looks_like_pub_title) and (
+                clean[:1].islower() or (current_has_bullet and not prev_finished)
+            )
+            starts_new = looks_like_pub_title or ((not is_continuation) and (prev_finished or current_has_bullet))
+
+        if starts_new:
+            groups.append(current)
+            current = [clean]
+            current_has_title = not bool(bullet)
+            current_has_bullet = bool(bullet)
+        else:
+            current.append(clean)
+            if bullet:
+                current_has_bullet = True
+
+    if current:
+        groups.append(current)
+
+    return [{"details": "\n".join(group)} for group in groups if group]
+
+
+def extract_certification_list(
+    section_text: str,
+) -> list[str]:
+    """Extract certifications keeping 'Title, Issuer, Year' intact on one line."""
+
+    if not section_text:
+        return []
+
+    result: list[str] = []
+    seen: set[str] = set()
+
+    for line in section_text.splitlines():
+        value = line.strip()
+        value = NUMBERED_ITEM.sub("", value)
+        value = value.lstrip("•▪*-–— ").strip()
+        if not value:
+            continue
+
+        for part in re.split(r"[;•▪]+", value):
+            item = part.strip().strip("-–— ")
+            if not item:
+                continue
+            key = item.casefold()
+            if key not in seen:
+                seen.add(key)
+                result.append(item)
+
+    return result
+
+
 def extract_simple_list(
     section_text: str,
+    *,
+    split_and: bool = False,
 ) -> list[str]:
     """Extract line-delimited and comma-separated list items."""
 
@@ -1279,16 +1645,16 @@ def extract_simple_list(
 
     for line in section_text.splitlines():
 
-        value = line.strip().lstrip(
-            "•▪*- "
-        ).strip()
+        value = re.sub(r"^[•▪*\uf000-\uf8ff\-–—]+\s*", "", line.strip()).strip()
 
         if not value:
             continue
 
+        sep_pattern = r"[,;|•▪]+|\s+\band\b\s+" if split_and else r"[,;|•▪]+"
         parts = re.split(
-            r"[,;|•▪]+",
+            sep_pattern,
             value,
+            flags=re.IGNORECASE if split_and else 0,
         )
 
         for part in parts:
@@ -1331,7 +1697,7 @@ def _build_resume_data(
         sections.get("achievements", "")
     )
 
-    publications = extract_entries(
+    publications = extract_publication_entries(
         sections.get("publications", "")
     )
 
@@ -1341,6 +1707,46 @@ def _build_resume_data(
             "Publication: "
             + publication["details"]
         )
+
+    def _clean_language(item: str) -> str:
+        return re.sub(
+            r"^(?:fluent|native|proficient|bilingual|conversational)\s+in\s+|"
+            r"^(?:working|basic)\s+knowledge\s+of\s+",
+            "",
+            item,
+            flags=re.IGNORECASE,
+        ).strip()
+
+    languages: list[str] = []
+    lang_seen: set[str] = set()
+    for raw_lang in extract_simple_list(sections.get("languages", ""), split_and=True):
+        lang = _clean_language(raw_lang)
+        if lang and lang.casefold() not in lang_seen:
+            lang_seen.add(lang.casefold())
+            languages.append(lang)
+
+    additional_text = sections.get("additional_information", "")
+    if additional_text:
+        for raw_line in additional_text.splitlines():
+            line = re.sub(r"^[•▪*\uf000-\uf8ff\-–—]+\s*", "", raw_line.strip()).strip()
+            if not line:
+                continue
+            lang_match = re.match(r"^languages?\s*[:\-]\s*(.+)$", line, re.IGNORECASE)
+            if lang_match:
+                for raw_lang in extract_simple_list(lang_match.group(1), split_and=True):
+                    lang = _clean_language(raw_lang)
+                    if lang and lang.casefold() not in lang_seen:
+                        lang_seen.add(lang.casefold())
+                        languages.append(lang)
+            else:
+                achievements.append(line)
+
+    work_experience = extract_experience_entries(
+        sections.get("work_experience", "")
+    )
+    internships = extract_experience_entries(
+        sections.get("internships", "")
+    )
 
     return {
         "full_name": extract_full_name(text),
@@ -1364,25 +1770,19 @@ def _build_resume_data(
             sections.get("education", "")
         ),
 
-        "work_experience": extract_entries(
-            sections.get("work_experience", "")
-        ),
+        "work_experience": work_experience,
 
         "projects": extract_project_entries(
             sections.get("projects", "")
         ),
 
-        "certifications": extract_simple_list(
+        "certifications": extract_certification_list(
             sections.get("certifications", "")
         ),
 
-        "internships": extract_entries(
-            sections.get("internships", "")
-        ),
+        "internships": internships,
 
-        "languages": extract_simple_list(
-            sections.get("languages", "")
-        ),
+        "languages": languages,
 
         "achievements": achievements,
     }
@@ -1399,7 +1799,7 @@ def parse_resume_text(
 
     text = clean_text(text)
 
-    if not text:
+    if not text or not any(c.isalnum() for c in text):
         raise ValueError(
             "No readable text was found in the resume."
         )

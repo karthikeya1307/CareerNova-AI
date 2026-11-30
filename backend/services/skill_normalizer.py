@@ -80,6 +80,7 @@ SKILL_CATALOG: dict[str, str] = {
     "MySQL": "database",
     "PostgreSQL": "database",
     "SQLite": "database",
+    "SQLAlchemy": "database",
     "MongoDB": "database",
     "Redis": "database",
     "Oracle": "database",
@@ -100,6 +101,7 @@ SKILL_CATALOG: dict[str, str] = {
     "Vercel": "cloud_devops",
     "Netlify": "cloud_devops",
     "Heroku": "cloud_devops",
+    "Cloudflare": "cloud_devops",
 
     # Data science and ML
     "Machine Learning": "data_ml",
@@ -121,6 +123,9 @@ SKILL_CATALOG: dict[str, str] = {
     "Tableau": "data_ml",
     "Generative AI": "data_ml",
     "LLM": "data_ml",
+    "RAG": "data_ml",
+    "Agentic AI": "data_ml",
+    "LangChain": "data_ml",
 
     # Tools
     "Git": "tool",
@@ -131,6 +136,7 @@ SKILL_CATALOG: dict[str, str] = {
     "Google Colab": "tool",
     "Jupyter": "tool",
     "Postman": "tool",
+    "Antigravity": "tool",
 
     # Testing
     "Selenium": "testing",
@@ -221,6 +227,8 @@ SKILL_ALIASES: dict[str, str] = {
     "postgres": "PostgreSQL",
     "postgre sql": "PostgreSQL",
     "mongo": "MongoDB",
+    "sqlalcemy": "SQLAlchemy",
+    "anti gravity": "Antigravity",
     "ms sql": "SQL",
     "sql server": "SQL",
     "amazon web services": "AWS",
