@@ -86,15 +86,15 @@ def home():
 def health_check():
     try:
         database_name, _ = test_connection()
-
         return {
             "status": "Healthy",
             "database": database_name,
             "message": "Database connection successful"
         }
-
-    except Exception:
+    except Exception as exc:
+        import logging
+        logging.exception("Health check database connection failed")
         raise HTTPException(
             status_code=503,
-            detail="Database connection failed"
+            detail=f"Database connection failed: {type(exc).__name__}"
         )
