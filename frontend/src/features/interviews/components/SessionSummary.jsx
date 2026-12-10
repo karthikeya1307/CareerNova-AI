@@ -10,6 +10,8 @@ export default function SessionSummary({ session }) {
   const s = session.summary || {};
   const overall = s.overall_score ?? session.score;
   const categories = Object.entries(s.by_category || {});
+  const formats = s.by_format || {};
+  const coding = s.coding_summary || {};
   return (
     <section aria-labelledby="results-title" className="flex flex-col gap-5">
       <h2 id="results-title" className="text-base font-semibold text-slate-900">
@@ -36,9 +38,34 @@ export default function SessionSummary({ session }) {
               <dd className="font-semibold text-slate-900">{formatScore(s.average_answered_score)}/100</dd>
             </div>
           )}
+          {formats.text && (
+            <div className="rounded-lg bg-slate-50 p-2.5">
+              <dt className="text-xs text-slate-500">Text completed</dt>
+              <dd className="font-semibold text-slate-900">{formats.text.answered}/{formats.text.total}</dd>
+            </div>
+          )}
+          {formats.mcq && (
+            <div className="rounded-lg bg-slate-50 p-2.5">
+              <dt className="text-xs text-slate-500">MCQs completed</dt>
+              <dd className="font-semibold text-slate-900">{formats.mcq.answered}/{formats.mcq.total}</dd>
+            </div>
+          )}
+          {formats.coding && (
+            <div className="rounded-lg bg-slate-50 p-2.5">
+              <dt className="text-xs text-slate-500">Coding completed</dt>
+              <dd className="font-semibold text-slate-900">
+                {formats.coding.answered}/{formats.coding.total}
+                {coding.total_tests > 0 ? ` (${coding.passed_tests}/${coding.total_tests} tests)` : ""}
+              </dd>
+            </div>
+          )}
         </dl>
       </div>
-      {s.unanswered_count_as_zero && <p className="text-xs text-slate-500">Unanswered questions count as 0 in the overall score. Scores are automated practice guidance, not a hiring decision.</p>}
+      {(s.unanswered_count_as_zero || s.scoring_method) && (
+        <p className="text-xs text-slate-500">
+          {s.scoring_method || "Unanswered questions count as 0 in the overall score."} Scores are automated practice guidance, not a hiring decision.
+        </p>
+      )}
 
       {categories.length > 0 && (
         <div>

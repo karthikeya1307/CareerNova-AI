@@ -25,10 +25,16 @@ from backend.services.fact_base import CandidateFacts, Fact
 from backend.services.fact_check import skill_mentions
 from backend.services.internship_text import internship_skill_names
 from backend.services.learning_plans import plan_for
-from backend.services.question_bank import behavioral_bank, questions_for_skill
+from backend.services.question_bank import (
+    all_coding_questions,
+    all_mcqs_by_skill,
+    behavioral_bank,
+    mcqs_for_skill,
+    questions_for_skill,
+)
 
-CATEGORIES = ("technical", "project", "behavioral", "internship")
-DEFAULT_MIX = {"technical": 3, "project": 2, "behavioral": 2, "internship": 1}
+CATEGORIES = ("technical", "project", "behavioral", "internship", "mcq", "coding")
+DEFAULT_MIX = {"technical": 3, "project": 2, "behavioral": 2, "internship": 1, "mcq": 0, "coding": 0}
 MAX_QUESTIONS = 15
 
 ROLE_KEYWORDS = ["i ", "my role", "i built", "i implemented", "i designed", "i developed",
@@ -138,6 +144,144 @@ def technical_questions(
                 },
             })
         rounds += 1
+    return result
+
+
+def coding_questions(count: int, difficulty: str, rng: random.Random) -> list[dict[str, Any]]:
+    """Select deterministic non-duplicate coding problems from the coding question bank."""
+    if count <= 0:
+        return []
+    pool = sorted(all_coding_questions(), key=lambda x: x["id"])
+    used: set[str] = set()
+    result: list[dict[str, Any]] = []
+    while len(result) < count and len(used) < len(pool):
+        wanted = _pick_difficulty(len(result), difficulty)
+        candidates = [q for q in pool if q["id"] not in used and q["difficulty"] == wanted]
+        if not candidates:
+            candidates = [q for q in pool if q["id"] not in used]
+        if not candidates:
+            break
+        q = rng.choice(candidates)
+        used.add(q["id"])
+        sample_cases = list(q["sample_test_cases"])
+        result.append({
+            "category": "technical",
+            "question_format": "coding",
+            "text": q["title"],
+            "difficulty": q["difficulty"],
+            "skill": q["topic"],
+            "bank_question_id": q["id"],
+            "coding_metadata": {
+                "title": q["title"],
+                "topic": q["topic"],
+                "problem_statement": q["problem_statement"],
+                "supported_languages": list(q["supported_languages"]),
+                "input_description": q["input_description"],
+                "output_description": q["output_description"],
+                "constraints": q["constraints"],
+                "starter_code": dict(q["starter_code"]),
+                "sample_test_cases": sample_cases,
+                "expected_evaluation_behavior": q.get("expected_evaluation_behavior", ""),
+            },
+            "hidden_test_cases": list(q["hidden_test_cases"]),
+            "key_points": [],
+            "explanation": None,
+            "source_fact_ids": [],
+            "context": {"skill_status": "coding", "topic": q["topic"]},
+            "suggested_answer": None,
+        })
+    return result
+
+
+def mcq_questions(
+    candidate: CandidateFacts, internship: Internship | None, count: int, difficulty: str, rng: random.Random,
+    role_skills: tuple[tuple[str, ...], tuple[str, ...]] | None = None,
+) -> list[dict[str, Any]]:
+    """Select deterministic MCQ questions prioritized by candidate/internship skills."""
+    if count <= 0:
+        return []
+    skills = list(_technical_skill_order(candidate, internship, role_skills))
+    known_skills = {s for s, _ in skills}
+    for extra_skill in sorted(all_mcqs_by_skill().keys()):
+        if extra_skill not in known_skills:
+            skills.append((extra_skill, "general"))
+
+    result: list[dict[str, Any]] = []
+    used: set[str] = set()
+    rounds = 0
+    while len(result) < count and skills and rounds < 3:
+        for skill, status in skills:
+            if len(result) >= count:
+                break
+            wanted = _pick_difficulty(len(result), difficulty)
+            pool = [q for q in mcqs_for_skill(skill) if q["id"] not in used]
+            preferred = [q for q in pool if q["difficulty"] == wanted] or pool
+            if not preferred:
+                continue
+            q = rng.choice(sorted(preferred, key=lambda x: x["id"]))
+            used.add(q["id"])
+            result.append({
+                "category": "technical",
+                "question_format": "mcq",
+                "text": q["question"],
+                "difficulty": q["difficulty"],
+                "skill": skill,
+                "bank_question_id": q["id"],
+                "options": list(q["options"]),
+                "correct_option": q["correct_option"],
+                "key_points": [],
+                "explanation": q["explanation"],
+                "source_fact_ids": [],
+                "context": {"skill_status": status},
+                "suggested_answer": None,
+            })
+        rounds += 1
+    return result
+
+
+def coding_questions(count: int, difficulty: str, rng: random.Random) -> list[dict[str, Any]]:
+    """Select deterministic non-duplicate coding problems from the coding question bank."""
+    if count <= 0:
+        return []
+    pool = sorted(all_coding_questions(), key=lambda x: x["id"])
+    used: set[str] = set()
+    result: list[dict[str, Any]] = []
+    while len(result) < count and len(used) < len(pool):
+        wanted = _pick_difficulty(len(result), difficulty)
+        candidates = [q for q in pool if q["id"] not in used and q["difficulty"] == wanted]
+        if not candidates:
+            candidates = [q for q in pool if q["id"] not in used]
+        if not candidates:
+            break
+        q = rng.choice(candidates)
+        used.add(q["id"])
+        sample_cases = list(q["sample_test_cases"])
+        result.append({
+            "category": "technical",
+            "question_format": "coding",
+            "text": q["title"],
+            "difficulty": q["difficulty"],
+            "skill": q["topic"],
+            "bank_question_id": q["id"],
+            "coding_metadata": {
+                "title": q["title"],
+                "topic": q["topic"],
+                "problem_statement": q["problem_statement"],
+                "supported_languages": list(q["supported_languages"]),
+                "input_description": q["input_description"],
+                "output_description": q["output_description"],
+                "constraints": q["constraints"],
+                "starter_code": dict(q["starter_code"]),
+                "sample_test_cases": sample_cases,
+                "expected_evaluation_behavior": q.get("expected_evaluation_behavior", ""),
+            },
+            "hidden_test_cases": list(q["hidden_test_cases"]),
+            "key_points": [],
+            "explanation": None,
+            "source_fact_ids": [],
+            "context": {"skill_status": "coding", "topic": q["topic"]},
+            "suggested_answer": None,
+        })
     return result
 
 
@@ -342,6 +486,8 @@ def generate_questions(
     rng = random.Random(request.seed)
     questions = (
         technical_questions(candidate, internship, mix["technical"], request.difficulty, rng, request.role_skills)
+        + mcq_questions(candidate, internship, mix["mcq"], request.difficulty, rng, request.role_skills)
+        + coding_questions(mix["coding"], request.difficulty, rng)
         + project_questions(candidate, internship, mix["project"])
         + internship_questions(candidate, internship, mix["internship"])
         + behavioral_questions(candidate, mix["behavioral"], rng, request.exclude_behavioral)
@@ -372,7 +518,16 @@ def generation_notices(
             "detail": "No internship was selected, so internship-specific questions were replaced with "
                       "behavioral questions."})
 
-    counts = {c: sum(1 for q in questions if q["category"] == c) for c in CATEGORIES}
+    counts = {
+        "technical": sum(
+            1 for q in questions if q["category"] == "technical" and q.get("question_format", "text") == "text"
+        ),
+        "project": sum(1 for q in questions if q["category"] == "project"),
+        "behavioral": sum(1 for q in questions if q["category"] == "behavioral"),
+        "internship": sum(1 for q in questions if q["category"] == "internship"),
+        "mcq": sum(1 for q in questions if q.get("question_format") == "mcq"),
+        "coding": sum(1 for q in questions if q.get("question_format") == "coding"),
+    }
     projects = len(candidate.of_kind("experience", "internship", "project"))
     skills = len(_technical_skill_order(candidate, internship))
     reasons = {
@@ -381,6 +536,8 @@ def generation_notices(
                    "to ask about. Add projects to your resume for more questions.",
         "internship": "Fewer internship-specific questions apply to this internship.",
         "behavioral": "Not enough new behavioral questions were available.",
+        "mcq": "Not enough distinct MCQ questions were available in the bank.",
+        "coding": "Not enough distinct coding problems were available in the bank.",
     }
     for category in CATEGORIES:
         if counts[category] < effective[category]:

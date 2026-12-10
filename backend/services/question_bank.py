@@ -27,7 +27,10 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 TECHNICAL_PATH = DATA_DIR / "interview_question_bank.json"
 BEHAVIORAL_PATH = DATA_DIR / "behavioral_questions.json"
 MISCONCEPTIONS_PATH = DATA_DIR / "interview_misconceptions.json"
+MCQ_PATH = DATA_DIR / "interview_mcq_bank.json"
+CODING_PATH = DATA_DIR / "interview_coding_bank.json"
 DIFFICULTIES = ("easy", "medium", "hard")
+CODING_LANGUAGES = ("python", "java")
 
 
 def _no_links(data: Any, label: str) -> None:
@@ -147,6 +150,103 @@ def behavioral_bank() -> dict[str, Any]:
     return data
 
 
+def validate_mcq_bank(data: dict[str, Any]) -> None:
+    if not isinstance(data.get("version"), str) or not isinstance(data.get("mcqs"), dict):
+        raise ValueError("MCQ bank needs 'version' and 'mcqs'")
+    _no_links(data, "MCQ bank")
+
+    seen_ids: set[str] = set()
+    for skill, questions in data["mcqs"].items():
+        if skill not in SKILL_CATALOG:
+            raise ValueError(f"Unknown skill in MCQ bank: {skill}")
+        if not isinstance(questions, list) or not questions:
+            raise ValueError(f"No MCQs for {skill}")
+        for q in questions:
+            qid = q.get("id")
+            if not qid or qid in seen_ids:
+                raise ValueError(f"Missing or duplicate MCQ id: {qid}")
+            seen_ids.add(qid)
+            if q.get("difficulty") not in DIFFICULTIES:
+                raise ValueError(f"Invalid difficulty for {qid}")
+            text = q.get("question")
+            if not isinstance(text, str) or len(text) < 10 or not text.endswith(("?", ".")):
+                raise ValueError(f"MCQ text must be a full question for {qid}")
+            options = q.get("options")
+            if (
+                not isinstance(options, list)
+                or len(options) != 4
+                or not all(isinstance(opt, str) and opt.strip() for opt in options)
+                or len({opt.strip().lower() for opt in options}) != 4
+            ):
+                raise ValueError(f"MCQ {qid} must have exactly 4 distinct non-empty options")
+            correct = q.get("correct_option")
+            if isinstance(correct, bool) or not isinstance(correct, int) or not 0 <= correct <= 3:
+                raise ValueError(f"MCQ {qid} correct_option must be an integer 0..3")
+            if not isinstance(q.get("explanation"), str) or not q["explanation"].strip():
+                raise ValueError(f"Missing explanation for {qid}")
+
+
+@lru_cache(maxsize=1)
+def mcq_bank() -> dict[str, Any]:
+    data = json.loads(MCQ_PATH.read_text(encoding="utf-8"))
+    validate_mcq_bank(data)
+    return data
+
+
+def mcqs_for_skill(skill: str) -> list[dict[str, Any]]:
+    return list(mcq_bank()["mcqs"].get(skill, []))
+
+
+def all_mcqs_by_skill() -> dict[str, list[dict[str, Any]]]:
+    return mcq_bank()["mcqs"]
+
+
+def validate_coding_bank(data: dict[str, Any]) -> None:
+    if not isinstance(data.get("version"), str) or not isinstance(data.get("questions"), list):
+        raise ValueError("Coding bank needs 'version' and 'questions'")
+    _no_links(data, "Coding bank")
+
+    seen_ids: set[str] = set()
+    for q in data["questions"]:
+        qid = q.get("id")
+        if not qid or qid in seen_ids:
+            raise ValueError(f"Missing or duplicate coding id: {qid}")
+        seen_ids.add(qid)
+        if q.get("difficulty") not in DIFFICULTIES:
+            raise ValueError(f"Invalid difficulty for {qid}")
+        for field in ("title", "topic", "problem_statement", "input_description", "output_description", "constraints"):
+            if not isinstance(q.get(field), str) or not q[field].strip():
+                raise ValueError(f"Missing {field} in coding question {qid}")
+        langs = q.get("supported_languages")
+        if not isinstance(langs, list) or not set(CODING_LANGUAGES) <= set(langs):
+            raise ValueError(f"Coding question {qid} must support {CODING_LANGUAGES}")
+        starter = q.get("starter_code")
+        if not isinstance(starter, dict) or any(
+            not isinstance(starter.get(lang), str) or not starter[lang].strip() for lang in langs
+        ):
+            raise ValueError(f"Coding question {qid} missing starter_code for a supported language")
+        samples = q.get("sample_test_cases")
+        hidden = q.get("hidden_test_cases")
+        if not isinstance(samples, list) or not samples:
+            raise ValueError(f"Coding question {qid} needs at least one sample test case")
+        if not isinstance(hidden, list) or not hidden:
+            raise ValueError(f"Coding question {qid} needs at least one hidden test case")
+        for tc in samples + hidden:
+            if not isinstance(tc.get("input"), str) or not isinstance(tc.get("expected_output"), str):
+                raise ValueError(f"Invalid test case in coding question {qid}")
+
+
+@lru_cache(maxsize=1)
+def coding_bank() -> dict[str, Any]:
+    data = json.loads(CODING_PATH.read_text(encoding="utf-8"))
+    validate_coding_bank(data)
+    return data
+
+
+def all_coding_questions() -> list[dict[str, Any]]:
+    return list(coding_bank()["questions"])
+
+
 def questions_for_skill(skill: str) -> list[dict[str, Any]]:
     return list(technical_bank()["technical"].get(skill, []))
 
@@ -157,11 +257,19 @@ def bank_info() -> dict[str, Any]:
     for questions in technical.values():
         for q in questions:
             counts[q["difficulty"]] += 1
+    mcqs = mcq_bank()["mcqs"]
+    mcq_total = sum(len(qs) for qs in mcqs.values())
+    coding = coding_bank()["questions"]
     return {
         "technical_version": technical_bank()["version"],
         "behavioral_version": behavioral_bank()["version"],
+        "mcq_version": mcq_bank()["version"],
+        "coding_version": coding_bank()["version"],
         "skills_covered": len(technical),
         "technical_questions": sum(counts.values()),
+        "mcq_questions": mcq_total,
+        "mcq_skills_covered": len(mcqs),
+        "coding_questions": len(coding),
         "by_difficulty": counts,
         "behavioral_questions": len(behavioral_bank()["questions"]),
         "misconception_version": misconception_data()["version"],

@@ -38,8 +38,9 @@ export function validateSessionForm({ mix, mode, timeLimit }) {
   const errors = {};
   let total = 0;
   for (const [key, rule] of Object.entries(MIX)) {
-    const n = Number(String(mix[key] ?? "").trim());
-    if (!whole(mix[key]) || n < rule.min || n > rule.max) errors[key] = `Enter a whole number from ${rule.min} to ${rule.max}.`;
+    const raw = mix[key] === undefined ? rule.default : mix[key];
+    const n = Number(String(raw ?? "").trim());
+    if (!whole(raw) || n < rule.min || n > rule.max) errors[key] = `Enter a whole number from ${rule.min} to ${rule.max}.`;
     else total += n;
   }
   if (!Object.keys(errors).length && (total < MIX_TOTAL.min || total > MIX_TOTAL.max)) {
@@ -215,7 +216,7 @@ export default function StartSessionForm({ initialInternshipId = null, initialRe
 
       <fieldset className="flex flex-col gap-3" aria-describedby="mix-total">
         <legend className="mb-1 text-sm font-medium text-slate-700">Questions per category</legend>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
           {Object.entries(MIX).map(([key, rule]) => (
             <div key={key} className="flex flex-col gap-1">
               <label htmlFor={`mix-${key}`} className="text-sm text-slate-700">

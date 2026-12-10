@@ -1,0 +1,401 @@
+{
+  "version": "2026.12-coding-v1",
+  "questions": [
+    {
+      "id": "code-arr-1",
+      "title": "Maximum Subarray Sum",
+      "difficulty": "medium",
+      "topic": "Arrays",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given an integer array of length N, find the contiguous subarray (containing at least one number) that has the largest sum and print that sum.",
+      "input_description": "Line 1: integer N. Line 2: N space-separated integers.",
+      "output_description": "Print a single integer: the maximum contiguous subarray sum.",
+      "constraints": "1 <= N <= 10^5; -10^4 <= nums[i] <= 10^4.",
+      "starter_code": {
+        "python": "import sys\n\ndef max_subarray(nums):\n    # Write your solution here\n    pass\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    n = int(data[0])\n    nums = [int(x) for x in data[1:1 + n]]\n    print(max_subarray(nums))\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static long maxSubarray(int[] nums) {\n        // Write your solution here\n        return 0;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        int[] nums = new int[n];\n        for (int i = 0; i < n; i++) nums[i] = sc.nextInt();\n        System.out.println(maxSubarray(nums));\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "9\n-2 1 -3 4 -1 2 1 -5 4\n",
+          "expected_output": "6",
+          "explanation": "The subarray [4, -1, 2, 1] has the largest sum 6."
+        },
+        {
+          "input": "1\n-5\n",
+          "expected_output": "-5",
+          "explanation": "With a single negative element, the best non-empty subarray is [-5]."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "5\n5 4 -1 7 8\n", "expected_output": "23"},
+        {"input": "4\n-8 -3 -6 -2\n", "expected_output": "-2"},
+        {"input": "3\n0 0 0\n", "expected_output": "0"}
+      ],
+      "expected_evaluation_behavior": "Exact stdout match after trimming trailing whitespace; must handle all-negative arrays."
+    },
+    {
+      "id": "code-str-1",
+      "title": "Valid Anagram Check",
+      "difficulty": "easy",
+      "topic": "Strings",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given two lowercase strings S and T, print true if T is an anagram of S, and false otherwise.",
+      "input_description": "Line 1: string S. Line 2: string T.",
+      "output_description": "Print true or false.",
+      "constraints": "1 <= |S|, |T| <= 10^5; strings contain lowercase English letters.",
+      "starter_code": {
+        "python": "import sys\n\ndef is_anagram(s, t):\n    # Write your solution here\n    pass\n\ndef main():\n    lines = sys.stdin.read().splitlines()\n    s = lines[0].strip() if len(lines) > 0 else ''\n    t = lines[1].strip() if len(lines) > 1 else ''\n    print('true' if is_anagram(s, t) else 'false')\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static boolean isAnagram(String s, String t) {\n        // Write your solution here\n        return false;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        String s = sc.hasNextLine() ? sc.nextLine().trim() : \"\";\n        String t = sc.hasNextLine() ? sc.nextLine().trim() : \"\";\n        System.out.println(isAnagram(s, t) ? \"true\" : \"false\");\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "anagram\nnagaram\n",
+          "expected_output": "true",
+          "explanation": "Both strings have the exact same character frequencies."
+        },
+        {
+          "input": "rat\ncar\n",
+          "expected_output": "false",
+          "explanation": "Characters differ ('t' vs 'c')."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "a\na\n", "expected_output": "true"},
+        {"input": "ab\na\n", "expected_output": "false"},
+        {"input": "listen\nsilent\n", "expected_output": "true"}
+      ],
+      "expected_evaluation_behavior": "Exact lowercase boolean output ('true' or 'false')."
+    },
+    {
+      "id": "code-search-1",
+      "title": "Binary Search Target Index",
+      "difficulty": "easy",
+      "topic": "Searching",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given a sorted ascending array of N distinct integers and a target value T, print the 0-based index of T, or -1 if T is not present.",
+      "input_description": "Line 1: N and T. Line 2: N sorted space-separated integers.",
+      "output_description": "Print the 0-based index or -1.",
+      "constraints": "1 <= N <= 10^5; -10^9 <= nums[i], T <= 10^9.",
+      "starter_code": {
+        "python": "import sys\n\ndef binary_search(nums, target):\n    # Write your solution here\n    pass\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    n, target = int(data[0]), int(data[1])\n    nums = [int(x) for x in data[2:2 + n]]\n    print(binary_search(nums, target))\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static int binarySearch(int[] nums, int target) {\n        // Write your solution here\n        return -1;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        int target = sc.nextInt();\n        int[] nums = new int[n];\n        for (int i = 0; i < n; i++) nums[i] = sc.nextInt();\n        System.out.println(binarySearch(nums, target));\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "6 9\n-1 0 3 5 9 12\n",
+          "expected_output": "4",
+          "explanation": "9 is located at 0-based index 4."
+        },
+        {
+          "input": "6 2\n-1 0 3 5 9 12\n",
+          "expected_output": "-1",
+          "explanation": "2 is not in the array."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "1 5\n5\n", "expected_output": "0"},
+        {"input": "1 3\n5\n", "expected_output": "-1"},
+        {"input": "5 12\n2 4 6 8 12\n", "expected_output": "4"}
+      ],
+      "expected_evaluation_behavior": "Exact 0-based index or -1."
+    },
+    {
+      "id": "code-sort-1",
+      "title": "Merge Overlapping Intervals",
+      "difficulty": "medium",
+      "topic": "Sorting",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given N intervals [start, end], merge all overlapping intervals and print the merged intervals sorted by start time, one per line as 'start end'.",
+      "input_description": "Line 1: integer N. Next N lines: two integers start and end.",
+      "output_description": "Print each merged interval on its own line as 'start end'.",
+      "constraints": "1 <= N <= 10^4; 0 <= start <= end <= 10^6.",
+      "starter_code": {
+        "python": "import sys\n\ndef merge_intervals(intervals):\n    # Write your solution here\n    return []\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    n = int(data[0])\n    intervals = [(int(data[1 + 2 * i]), int(data[2 + 2 * i])) for i in range(n)]\n    for s, e in merge_intervals(intervals):\n        print(f\"{s} {e}\")\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static List<int[]> mergeIntervals(int[][] intervals) {\n        // Write your solution here\n        return new ArrayList<>();\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        int[][] intervals = new int[n][2];\n        for (int i = 0; i < n; i++) {\n            intervals[i][0] = sc.nextInt();\n            intervals[i][1] = sc.nextInt();\n        }\n        for (int[] iv : mergeIntervals(intervals)) {\n            System.out.println(iv[0] + \" \" + iv[1]);\n        }\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "4\n1 3\n2 6\n8 10\n15 18\n",
+          "expected_output": "1 6\n8 10\n15 18",
+          "explanation": "[1,3] and [2,6] overlap and merge into [1,6]."
+        },
+        {
+          "input": "2\n1 4\n4 5\n",
+          "expected_output": "1 5",
+          "explanation": "Touching intervals [1,4] and [4,5] merge into [1,5]."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "3\n6 8\n1 9\n2 4\n", "expected_output": "1 9"},
+        {"input": "1\n0 0\n", "expected_output": "0 0"},
+        {"input": "3\n5 7\n1 2\n3 4\n", "expected_output": "1 2\n3 4\n5 7"}
+      ],
+      "expected_evaluation_behavior": "Sorted non-overlapping intervals, one per line."
+    },
+    {
+      "id": "code-map-1",
+      "title": "Two Sum Indices",
+      "difficulty": "easy",
+      "topic": "Hash Maps",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given an array of N integers and a target integer T, find the two distinct 0-based indices i < j such that nums[i] + nums[j] == T. Print 'i j'. Exactly one valid pair exists.",
+      "input_description": "Line 1: N and T. Line 2: N space-separated integers.",
+      "output_description": "Print 'i j' with i < j.",
+      "constraints": "2 <= N <= 10^5; -10^9 <= nums[i], T <= 10^9.",
+      "starter_code": {
+        "python": "import sys\n\ndef two_sum(nums, target):\n    # Write your solution here\n    pass\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    n, target = int(data[0]), int(data[1])\n    nums = [int(x) for x in data[2:2 + n]]\n    i, j = two_sum(nums, target)\n    print(f\"{i} {j}\")\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static int[] twoSum(int[] nums, int target) {\n        // Write your solution here\n        return new int[]{0, 1};\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        int target = sc.nextInt();\n        int[] nums = new int[n];\n        for (int i = 0; i < n; i++) nums[i] = sc.nextInt();\n        int[] ans = twoSum(nums, target);\n        System.out.println(ans[0] + \" \" + ans[1]);\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "4 9\n2 7 11 15\n",
+          "expected_output": "0 1",
+          "explanation": "nums[0] + nums[1] = 2 + 7 = 9."
+        },
+        {
+          "input": "3 6\n3 2 4\n",
+          "expected_output": "1 2",
+          "explanation": "nums[1] + nums[2] = 2 + 4 = 6."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "2 6\n3 3\n", "expected_output": "0 1"},
+        {"input": "5 0\n-3 4 3 90 1\n", "expected_output": "0 2"},
+        {"input": "4 -8\n-1 -2 -3 -5\n", "expected_output": "2 3"}
+      ],
+      "expected_evaluation_behavior": "Must print 0-based indices i and j separated by a space with i < j."
+    },
+    {
+      "id": "code-tp-1",
+      "title": "Container With Most Water",
+      "difficulty": "medium",
+      "topic": "Two Pointers",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given N non-negative integers representing vertical line heights at indices 0..N-1, find two lines that together with the x-axis form a container holding the most water, and print the maximum area.",
+      "input_description": "Line 1: integer N. Line 2: N space-separated non-negative integers.",
+      "output_description": "Print a single integer: the maximum water area.",
+      "constraints": "2 <= N <= 10^5; 0 <= height[i] <= 10^4.",
+      "starter_code": {
+        "python": "import sys\n\ndef max_area(heights):\n    # Write your solution here\n    pass\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    n = int(data[0])\n    heights = [int(x) for x in data[1:1 + n]]\n    print(max_area(heights))\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static long maxArea(int[] h) {\n        // Write your solution here\n        return 0;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        int[] h = new int[n];\n        for (int i = 0; i < n; i++) h[i] = sc.nextInt();\n        System.out.println(maxArea(h));\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "9\n1 8 6 2 5 4 8 3 7\n",
+          "expected_output": "49",
+          "explanation": "Lines at indices 1 (height 8) and 8 (height 7) give min(8,7) * (8-1) = 49."
+        },
+        {
+          "input": "2\n1 1\n",
+          "expected_output": "1",
+          "explanation": "min(1,1) * (1-0) = 1."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "5\n4 3 2 1 4\n", "expected_output": "16"},
+        {"input": "3\n1 2 1\n", "expected_output": "2"},
+        {"input": "4\n0 5 5 0\n", "expected_output": "5"}
+      ],
+      "expected_evaluation_behavior": "Exact integer area."
+    },
+    {
+      "id": "code-sw-1",
+      "title": "Longest Substring Without Repeating Characters",
+      "difficulty": "medium",
+      "topic": "Sliding Window",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given a string S on a single line, find the length of the longest substring without repeating characters.",
+      "input_description": "Line 1: string S (may be empty).",
+      "output_description": "Print a single integer: the maximum length.",
+      "constraints": "0 <= |S| <= 5 * 10^4; ASCII characters without spaces.",
+      "starter_code": {
+        "python": "import sys\n\ndef longest_unique(s):\n    # Write your solution here\n    pass\n\ndef main():\n    s = sys.stdin.read().strip()\n    print(longest_unique(s))\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static int longestUnique(String s) {\n        // Write your solution here\n        return 0;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        String s = sc.hasNextLine() ? sc.nextLine().trim() : \"\";\n        System.out.println(longestUnique(s));\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "abcabcbb\n",
+          "expected_output": "3",
+          "explanation": "The longest substring without repeating characters is 'abc', length 3."
+        },
+        {
+          "input": "bbbbb\n",
+          "expected_output": "1",
+          "explanation": "The longest unique substring is 'b', length 1."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "pwwkew\n", "expected_output": "3"},
+        {"input": "dvdf\n", "expected_output": "3"},
+        {"input": "\n", "expected_output": "0"}
+      ],
+      "expected_evaluation_behavior": "Handles empty string and overlapping repeats like 'dvdf'."
+    },
+    {
+      "id": "code-stk-1",
+      "title": "Valid Parentheses",
+      "difficulty": "easy",
+      "topic": "Stack",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given a string containing only '(', ')', '{', '}', '[' and ']', print true if the brackets are balanced and properly nested, or false otherwise.",
+      "input_description": "Line 1: bracket string S.",
+      "output_description": "Print true or false.",
+      "constraints": "1 <= |S| <= 10^4.",
+      "starter_code": {
+        "python": "import sys\n\ndef is_valid(s):\n    # Write your solution here\n    pass\n\ndef main():\n    s = sys.stdin.read().strip()\n    print('true' if is_valid(s) else 'false')\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static boolean isValid(String s) {\n        // Write your solution here\n        return false;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        String s = sc.hasNextLine() ? sc.nextLine().trim() : \"\";\n        System.out.println(isValid(s) ? \"true\" : \"false\");\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "()[]{}\n",
+          "expected_output": "true",
+          "explanation": "Every opening bracket is closed in the matching order."
+        },
+        {
+          "input": "([)]\n",
+          "expected_output": "false",
+          "explanation": "Brackets cross instead of nesting properly."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "{[]}\n", "expected_output": "true"},
+        {"input": "(\n", "expected_output": "false"},
+        {"input": "]\n", "expected_output": "false"}
+      ],
+      "expected_evaluation_behavior": "Exact 'true' or 'false' output; handles unmatched open/close brackets."
+    },
+    {
+      "id": "code-que-1",
+      "title": "Sliding Window Maximum (Queue / Deque)",
+      "difficulty": "hard",
+      "topic": "Queue",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given an integer array of length N and window size K, find the maximum value in each contiguous window of size K as it slides from left to right. Print the maximums separated by spaces.",
+      "input_description": "Line 1: N and K. Line 2: N space-separated integers.",
+      "output_description": "Print N - K + 1 space-separated integers.",
+      "constraints": "1 <= K <= N <= 10^5; -10^4 <= nums[i] <= 10^4.",
+      "starter_code": {
+        "python": "import sys\n\ndef window_max(nums, k):\n    # Write your solution here\n    return []\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    n, k = int(data[0]), int(data[1])\n    nums = [int(x) for x in data[2:2 + n]]\n    print(' '.join(str(x) for x in window_max(nums, k)))\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static int[] windowMax(int[] nums, int k) {\n        // Write your solution here\n        return new int[0];\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        int k = sc.nextInt();\n        int[] nums = new int[n];\n        for (int i = 0; i < n; i++) nums[i] = sc.nextInt();\n        int[] res = windowMax(nums, k);\n        StringBuilder sb = new StringBuilder();\n        for (int i = 0; i < res.length; i++) {\n            if (i > 0) sb.append(' ');\n            sb.append(res[i]);\n        }\n        System.out.println(sb.toString());\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "8 3\n1 3 -1 -3 5 3 6 7\n",
+          "expected_output": "3 3 5 5 6 7",
+          "explanation": "Window maximums: [1,3,-1]->3, [3,-1,-3]->3, [-1,-3,5]->5, [-3,5,3]->5, [5,3,6]->6, [3,6,7]->7."
+        },
+        {
+          "input": "1 1\n42\n",
+          "expected_output": "42",
+          "explanation": "Single window of size 1 has maximum 42."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "5 5\n4 2 9 1 3\n", "expected_output": "9"},
+        {"input": "4 2\n9 7 5 3\n", "expected_output": "9 7 5"},
+        {"input": "4 2\n-5 -2 -9 -1\n", "expected_output": "-2 -2 -1"}
+      ],
+      "expected_evaluation_behavior": "Space-separated window maximums; O(N) monotonic deque expected."
+    },
+    {
+      "id": "code-ll-1",
+      "title": "Reverse a Singly Linked List",
+      "difficulty": "hard",
+      "topic": "Linked Lists",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Build a singly linked list from N input integers, reverse the linked list in-place by updating node pointers, and print the reversed values separated by spaces.",
+      "input_description": "Line 1: integer N. Line 2: N space-separated integers (omitted if N = 0).",
+      "output_description": "Print the reversed linked list values separated by spaces (or empty line if N = 0).",
+      "constraints": "0 <= N <= 10^4; -10^5 <= val <= 10^5.",
+      "starter_code": {
+        "python": "import sys\n\nclass ListNode:\n    def __init__(self, val=0, nxt=None):\n        self.val = val\n        self.next = nxt\n\ndef reverse_list(head):\n    # Write your solution here\n    return head\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    n = int(data[0])\n    dummy = ListNode()\n    cur = dummy\n    for x in data[1:1 + n]:\n        cur.next = ListNode(int(x))\n        cur = cur.next\n    rev = reverse_list(dummy.next)\n    out = []\n    while rev:\n        out.append(str(rev.val))\n        rev = rev.next\n    print(' '.join(out))\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    static class ListNode {\n        int val;\n        ListNode next;\n        ListNode(int v) { val = v; }\n    }\n\n    public static ListNode reverseList(ListNode head) {\n        // Write your solution here\n        return head;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        ListNode dummy = new ListNode(0), cur = dummy;\n        for (int i = 0; i < n; i++) {\n            cur.next = new ListNode(sc.nextInt());\n            cur = cur.next;\n        }\n        ListNode rev = reverseList(dummy.next);\n        StringBuilder sb = new StringBuilder();\n        while (rev != null) {\n            if (sb.length() > 0) sb.append(' ');\n            sb.append(rev.val);\n            rev = rev.next;\n        }\n        System.out.println(sb.toString());\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "5\n1 2 3 4 5\n",
+          "expected_output": "5 4 3 2 1",
+          "explanation": "Reversing 1->2->3->4->5 yields 5->4->3->2->1."
+        },
+        {
+          "input": "2\n1 2\n",
+          "expected_output": "2 1",
+          "explanation": "Reversing 1->2 yields 2->1."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "1\n9\n", "expected_output": "9"},
+        {"input": "0\n", "expected_output": ""},
+        {"input": "4\n-1 0 5 -2\n", "expected_output": "-2 5 0 -1"}
+      ],
+      "expected_evaluation_behavior": "Handles empty (N=0), single-node, and multi-node lists."
+    },
+    {
+      "id": "code-rec-1",
+      "title": "Generate Balanced Parentheses Count (Catalan / Recursion)",
+      "difficulty": "hard",
+      "topic": "Recursion",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "Given an integer N, generate all valid combinations of N pairs of balanced parentheses using recursion and print them in lexicographical order, one per line.",
+      "input_description": "Line 1: integer N.",
+      "output_description": "Print each valid combination on a separate line in lexicographical order.",
+      "constraints": "1 <= N <= 8.",
+      "starter_code": {
+        "python": "import sys\n\ndef generate_parentheses(n):\n    # Write your recursive solution here\n    return []\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    n = int(data[0])\n    for p in sorted(generate_parentheses(n)):\n        print(p)\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static List<String> generateParentheses(int n) {\n        // Write your recursive solution here\n        return new ArrayList<>();\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        int n = sc.nextInt();\n        List<String> res = generateParentheses(n);\n        Collections.sort(res);\n        for (String s : res) System.out.println(s);\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "1\n",
+          "expected_output": "()",
+          "explanation": "Only one valid combination for N = 1."
+        },
+        {
+          "input": "2\n",
+          "expected_output": "(())\n()()",
+          "explanation": "Two valid combinations in lexicographical order."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "3\n", "expected_output": "((()))\n(()())\n(())()\n()(())\n()()()"},
+        {"input": "1\n", "expected_output": "()"},
+        {"input": "2\n", "expected_output": "(())\n()()"}
+      ],
+      "expected_evaluation_behavior": "All valid N-pair combinations sorted lexicographically."
+    },
+    {
+      "id": "code-dp-1",
+      "title": "Climbing Stairs Ways",
+      "difficulty": "hard",
+      "topic": "Basic Dynamic Programming",
+      "supported_languages": ["python", "java"],
+      "problem_statement": "You are climbing a staircase with N steps. Each time you can climb either 1 or 2 steps. Print the total number of distinct ways to reach the top.",
+      "input_description": "Line 1: integer N.",
+      "output_description": "Print a single integer: the number of distinct ways.",
+      "constraints": "1 <= N <= 45.",
+      "starter_code": {
+        "python": "import sys\n\ndef climb_stairs(n):\n    # Write your DP solution here\n    pass\n\ndef main():\n    data = sys.stdin.read().strip().split()\n    if not data:\n        return\n    print(climb_stairs(int(data[0])))\n\nif __name__ == '__main__':\n    main()\n",
+        "java": "import java.util.*;\n\npublic class Main {\n    public static long climbStairs(int n) {\n        // Write your DP solution here\n        return 0;\n    }\n\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        if (!sc.hasNextInt()) return;\n        System.out.println(climbStairs(sc.nextInt()));\n    }\n}\n"
+      },
+      "sample_test_cases": [
+        {
+          "input": "2\n",
+          "expected_output": "2",
+          "explanation": "Two ways: 1+1 and 2."
+        },
+        {
+          "input": "3\n",
+          "expected_output": "3",
+          "explanation": "Three ways: 1+1+1, 1+2, and 2+1."
+        }
+      ],
+      "hidden_test_cases": [
+        {"input": "1\n", "expected_output": "1"},
+        {"input": "10\n", "expected_output": "89"},
+        {"input": "30\n", "expected_output": "1346269"}
+      ],
+      "expected_evaluation_behavior": "O(N) DP without exponential recursion timeout for N=30."
+    }
+  ]
+}

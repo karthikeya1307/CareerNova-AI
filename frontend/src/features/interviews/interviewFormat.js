@@ -2,6 +2,8 @@
 
 export const CATEGORY_LABEL = {
   technical: "Technical",
+  mcq: "Multiple choice (MCQ)",
+  coding: "Coding",
   project: "Project / experience",
   behavioral: "Behavioural",
   internship: "Internship-specific",

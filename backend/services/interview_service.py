@@ -20,7 +20,13 @@ from backend.models import (
     Skill,
     SkillGapRecommendation,
 )
-from backend.services.answer_evaluator import default_semantic_matcher, evaluate_answer, label_for
+from backend.services.answer_evaluator import (
+    default_semantic_matcher,
+    evaluate_answer,
+    evaluate_coding_submission,
+    label_for,
+)
+from backend.services.code_sandbox import execute_code
 from backend.services.document_common import FactCheckLog, call_llm, context_texts
 from backend.services.fact_base import CandidateFacts
 from backend.services.llm_privacy import REMOVED, personal_details, scrub_personal
@@ -206,6 +212,11 @@ def create_session(
             question_text=spec["text"],
             question_type=spec["category"],
             category=spec["category"],
+            question_format=spec.get("question_format", "text"),
+            options=spec.get("options"),
+            correct_option=spec.get("correct_option"),
+            coding_metadata=spec.get("coding_metadata"),
+            hidden_test_cases=spec.get("hidden_test_cases"),
             position=position,
             skill_id=skill_ids.get(spec["skill"].casefold()) if spec.get("skill") else None,
             bank_question_id=spec.get("bank_question_id"),
@@ -225,10 +236,70 @@ def create_session(
 def question_spec(question: InterviewQuestion) -> dict[str, Any]:
     return {
         "category": question.category,
+        "question_format": question.question_format or "text",
+        "options": question.options,
+        "correct_option": question.correct_option,
+        "coding_metadata": question.coding_metadata,
+        "hidden_test_cases": question.hidden_test_cases,
+        "explanation": question.explanation,
         "key_points": question.key_points or [],
         "context": question.context or {},
         "skill": (question.context or {}).get("skill"),
     }
+
+
+def run_coding_sample(
+    db: Session,
+    session: InterviewSession,
+    question: InterviewQuestion,
+    language: str,
+    source_code: str,
+) -> dict[str, Any]:
+    """Run user code against public sample test cases only and persist draft code/results."""
+    if session.status in ("completed", "abandoned"):
+        raise SessionClosedError("This interview session is closed.")
+    if (question.question_format or "text") != "coding":
+        raise ValueError("Sample execution is only supported for coding questions.")
+
+    meta = question.coding_metadata or {}
+    supported = meta.get("supported_languages") or ["python", "java"]
+    lang = (language or "").strip().lower()
+    if lang not in supported:
+        raise ValueError(f"Unsupported language '{language}' for this coding question.")
+    sample_cases = list(meta.get("sample_test_cases") or [])
+    if not sample_cases:
+        raise ValueError("No sample test cases available for this question.")
+
+    exec_res = execute_code(lang, source_code, sample_cases, include_inputs=True)
+    run_payload = {
+        "language": exec_res.language,
+        "execution_status": exec_res.execution_status,
+        "passed_tests": exec_res.passed_tests,
+        "total_tests": exec_res.total_tests,
+        "execution_time_ms": exec_res.execution_time_ms,
+        "compile_error": exec_res.compile_error,
+        "runtime_error": exec_res.runtime_error,
+        "sample_results": [
+            {
+                "index": c.index,
+                "passed": c.passed,
+                "input": c.input_preview or "",
+                "expected_output": c.expected_output,
+                "actual_output": c.actual_output,
+                "error": c.error,
+                "timed_out": c.timed_out,
+                "elapsed_ms": c.elapsed_ms,
+            }
+            for c in exec_res.case_results
+        ],
+    }
+    question.submitted_language = lang
+    question.submitted_code = source_code
+    question.last_run_result = run_payload
+    if session.status == "started":
+        session.status = "in_progress"
+    db.commit()
+    return run_payload
 
 
 # ------------------------------------------------------------------
@@ -246,17 +317,73 @@ def submit_answer(
     db: Session,
     session: InterviewSession,
     question: InterviewQuestion,
-    answer_text: str,
+    answer_text: str | None,
     time_taken_seconds: int | None,
     candidate: CandidateFacts | None,
     provider: LLMProvider | None,
+    selected_option: int | None = None,
+    language: str | None = None,
+    source_code: str | None = None,
 ) -> InterviewAnswer:
     if session.status in ("completed", "abandoned"):
         raise SessionClosedError("This interview session is closed.")
 
+    spec = question_spec(question)
     skills = candidate.skills if candidate else []
-    evaluation = evaluate_answer(question_spec(question), answer_text, skills, default_semantic_matcher())
-    feedback, source = evaluation["feedback"], "rubric"
+    q_format = spec["question_format"]
+    is_mcq = q_format == "mcq"
+    is_coding = q_format == "coding"
+    coding_fields: dict[str, Any] = {}
+
+    if is_mcq:
+        options = spec.get("options") or []
+        if selected_option is None or not 0 <= selected_option < len(options):
+            raise ValueError("selected_option must be a valid option index (0-3) for MCQ questions")
+        resolved_text = options[selected_option]
+        evaluation = evaluate_answer(
+            spec, resolved_text, skills, semantic=None, selected_option=selected_option
+        )
+        feedback, source = evaluation["feedback"], "rubric"
+        provider = None
+    elif is_coding:
+        meta = spec.get("coding_metadata") or {}
+        supported = meta.get("supported_languages") or ["python", "java"]
+        lang = (language or "").strip().lower()
+        if lang not in supported:
+            raise ValueError(f"Unsupported language '{language}' for this coding question.")
+        if not source_code or not source_code.strip():
+            raise ValueError("Source code must not be empty.")
+        full_suite = list(meta.get("sample_test_cases") or []) + list(spec.get("hidden_test_cases") or [])
+        if not full_suite:
+            raise ValueError("No test cases configured for this coding question.")
+        exec_res = execute_code(lang, source_code, full_suite, include_inputs=False)
+        evaluation = evaluate_coding_submission(
+            language=exec_res.language,
+            execution_status=exec_res.execution_status,
+            passed_tests=exec_res.passed_tests,
+            total_tests=exec_res.total_tests,
+            execution_time_ms=exec_res.execution_time_ms,
+            compile_error=exec_res.compile_error,
+            runtime_error=exec_res.runtime_error,
+        )
+        evaluation["category"] = spec["category"]
+        resolved_text = source_code
+        feedback, source = evaluation["feedback"], "rubric"
+        provider = None
+        coding_fields = {
+            "language": exec_res.language,
+            "source_code": source_code,
+            "execution_status": exec_res.execution_status,
+            "passed_tests": exec_res.passed_tests,
+            "total_tests": exec_res.total_tests,
+            "execution_time_ms": exec_res.execution_time_ms,
+        }
+        question.submitted_language = exec_res.language
+        question.submitted_code = source_code
+    else:
+        resolved_text = answer_text or ""
+        evaluation = evaluate_answer(spec, resolved_text, skills, default_semantic_matcher())
+        feedback, source = evaluation["feedback"], "rubric"
 
     if provider is not None and candidate is None:
         evaluation["llm_warnings"] = [{
@@ -271,7 +398,7 @@ def submit_answer(
             "key_points": [p["point"] for p in (question.key_points or [])],
             # Free text written by the student: scrub before call_llm's checks (which also scrub and
             # re-check every candidate string and refuse to send if anything personal remains).
-            "answer": scrub_personal(answer_text, personal_details(candidate))[:5000],
+            "answer": scrub_personal(resolved_text, personal_details(candidate))[:5000],
         }
         result = call_llm(provider, FEEDBACK_SYSTEM, payload, candidate, log)
         text = result.get("feedback") if isinstance(result, dict) else None
@@ -287,14 +414,21 @@ def submit_answer(
 
     attempt = len(question.answers) + 1
     answer = InterviewAnswer(
-        question_id=question.question_id, attempt=attempt, answer_text=answer_text,
+        question_id=question.question_id, attempt=attempt, answer_text=resolved_text,
+        selected_option=selected_option if is_mcq else None,
+        language=coding_fields.get("language"),
+        source_code=coding_fields.get("source_code"),
+        execution_status=coding_fields.get("execution_status"),
+        passed_tests=coding_fields.get("passed_tests"),
+        total_tests=coding_fields.get("total_tests"),
+        execution_time_ms=coding_fields.get("execution_time_ms"),
         time_taken_seconds=time_taken_seconds, score=evaluation["score"],
         evaluation=evaluation, feedback=feedback, feedback_source=source,
     )
     question.answers.append(answer)
 
     now = datetime.now(timezone.utc)
-    question.user_answer = answer_text
+    question.user_answer = resolved_text
     question.score = evaluation["score"]
     question.feedback = feedback
     question.evaluation = evaluation
@@ -344,6 +478,19 @@ def complete_session(db: Session, session: InterviewSession) -> InterviewSession
                 related.append({"recommendation_id": rec.recommendation_id, "skill": rec.skill.name,
                                 "status": rec.status, "priority_score": rec.priority_score})
 
+    by_format: dict[str, dict[str, int]] = {}
+    coding_passed = 0
+    coding_total_tests = 0
+    for q in questions:
+        fmt = q.question_format or "text"
+        bucket = by_format.setdefault(fmt, {"total": 0, "answered": 0})
+        bucket["total"] += 1
+        if q.score is not None:
+            bucket["answered"] += 1
+        if fmt == "coding" and isinstance(q.evaluation, dict):
+            coding_passed += int(q.evaluation.get("passed_tests") or 0)
+            coding_total_tests += int(q.evaluation.get("total_tests") or 0)
+
     session.status = "completed"
     session.completed_at = datetime.now(timezone.utc)
     session.score = overall
@@ -351,11 +498,19 @@ def complete_session(db: Session, session: InterviewSession) -> InterviewSession
         **(session.summary or {}),
         "overall_score": overall,
         "label": label_for(overall),
+        "scoring_method": "Unweighted average across all questions (0-100); unanswered questions count as 0.",
         "answered": len(answered),
         "total": len(questions),
         "unanswered_count_as_zero": True,
         "average_answered_score": round(mean(q.score for q in answered), 1) if answered else None,
         "by_category": category_avg,
+        "by_format": by_format,
+        "coding_summary": {
+            "completed": by_format.get("coding", {}).get("answered", 0),
+            "total": by_format.get("coding", {}).get("total", 0),
+            "passed_tests": coding_passed,
+            "total_tests": coding_total_tests,
+        },
         "strengths": strengths,
         "improvements": improvements[:6],
         "related_skill_gaps": related,
