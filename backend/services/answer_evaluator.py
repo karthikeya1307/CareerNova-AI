@@ -437,13 +437,142 @@ def evaluate_internship(answer, key_points, context, candidate_skills):
 # Entry point
 # ------------------------------------------------------------------
 
+def evaluate_mcq_answer(
+    selected_option: int,
+    correct_option: int,
+    options: list[str],
+    explanation: str | None = None,
+) -> dict[str, Any]:
+    """Deterministically score a 4-option multiple-choice answer."""
+    is_correct = selected_option == correct_option
+    score = 100.0 if is_correct else 0.0
+    selected_text = options[selected_option] if 0 <= selected_option < len(options) else ""
+    correct_text = options[correct_option] if 0 <= correct_option < len(options) else ""
+    label = "Strong" if is_correct else "Needs work"
+    feedback_lines = [
+        f"MCQ {'Correct' if is_correct else 'Incorrect'} ({int(score)}/100).",
+        f"Your choice: {selected_text}.",
+    ]
+    if not is_correct and correct_text:
+        feedback_lines.append(f"Correct answer: {correct_text}.")
+    if explanation:
+        feedback_lines.append(explanation)
+    return {
+        "score": score,
+        "label": label,
+        "score_basis": "mcq_exact_match",
+        "correctness_verified": True,
+        "is_correct": is_correct,
+        "selected_option": selected_option,
+        "correct_option": correct_option,
+        "explanation": explanation or "",
+        "components": {"accuracy": 1.0 if is_correct else 0.0},
+        "covered_points": [],
+        "missed_points": [],
+        "tips": [] if is_correct else ([explanation] if explanation else []),
+        "advisories": [],
+        "word_count": len(WORD_RE.findall(selected_text.lower())),
+        "method": "mcq",
+        "feedback": "\n".join(feedback_lines),
+    }
+
+
+def evaluate_coding_submission(
+    language: str,
+    execution_status: str,
+    passed_tests: int,
+    total_tests: int,
+    execution_time_ms: int,
+    compile_error: str = "",
+    runtime_error: str = "",
+) -> dict[str, Any]:
+    """Deterministically evaluate a coding submission without exposing hidden test data."""
+    if execution_status == "compilation_error" or total_tests <= 0:
+        score = 0.0
+    else:
+        score = round((passed_tests / total_tests) * 100.0, 1)
+
+    label = label_for(score)
+    all_passed = execution_status == "passed" and passed_tests == total_tests and total_tests > 0
+    tips: list[str] = []
+
+    if execution_status == "compilation_error":
+        lines = [
+            f"Compilation error in {language.title()} (0/100).",
+            "Fix syntax or type errors before re-submitting.",
+        ]
+        if compile_error:
+            lines.append(compile_error[:800])
+        tips.append("Check syntax, imports, and method/class signatures.")
+    elif execution_status == "timeout":
+        lines = [
+            f"Time limit exceeded ({passed_tests}/{total_tests} tests passed, {score}/100).",
+            "Your code timed out on one or more test cases.",
+        ]
+        tips.append("Review loops, recursion base cases, and algorithmic efficiency.")
+    elif execution_status == "runtime_error":
+        lines = [
+            f"Runtime error ({passed_tests}/{total_tests} tests passed, {score}/100).",
+            "Your code raised an exception during execution.",
+        ]
+        if runtime_error:
+            lines.append(runtime_error[:800])
+        tips.append("Check boundary conditions, empty inputs, and index bounds.")
+    elif all_passed:
+        lines = [
+            f"All {total_tests} test cases passed ({score}/100).",
+        ]
+    else:
+        lines = [
+            f"{passed_tests}/{total_tests} test cases passed ({score}/100).",
+            "Some sample or hidden test cases produced a different output.",
+        ]
+        tips.append("Test edge cases such as empty, single-element, negative, or boundary inputs.")
+
+    return {
+        "score": score,
+        "label": label,
+        "score_basis": "coding_test_cases",
+        "correctness_verified": all_passed,
+        "is_correct": all_passed,
+        "language": language,
+        "execution_status": execution_status,
+        "passed_tests": passed_tests,
+        "total_tests": total_tests,
+        "failed_tests": max(0, total_tests - passed_tests),
+        "execution_time_ms": execution_time_ms,
+        "compile_error": compile_error[:1500] if compile_error else "",
+        "runtime_error": runtime_error[:1500] if runtime_error else "",
+        "components": {"test_pass_rate": round(passed_tests / total_tests, 4) if total_tests > 0 else 0.0},
+        "covered_points": [],
+        "missed_points": [],
+        "tips": tips,
+        "advisories": [],
+        "method": "coding_sandbox",
+        "feedback": "\n".join(lines),
+    }
+
+
 def evaluate_answer(
     question: dict[str, Any],
     answer: str,
     candidate_skills: list[str],
     semantic: SemanticMatcher | None = None,
+    selected_option: int | None = None,
 ) -> dict[str, Any]:
     category = question["category"]
+    if question.get("question_format") == "mcq":
+        if selected_option is None or question.get("correct_option") is None:
+            raise ValueError("MCQ evaluation requires selected_option and correct_option")
+        result = evaluate_mcq_answer(
+            selected_option=selected_option,
+            correct_option=int(question["correct_option"]),
+            options=list(question.get("options") or []),
+            explanation=question.get("explanation"),
+        )
+        result["category"] = category
+        return result
+
     key_points = question.get("key_points") or []
     context = question.get("context") or {}
     answer = answer or ""

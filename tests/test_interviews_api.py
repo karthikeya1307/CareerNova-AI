@@ -455,3 +455,363 @@ def test_technical_answers_are_labelled_as_coverage_through_the_api(client, stud
     assert result["feedback"].startswith("Key-point coverage") and result["score"] <= 25
     info = client.get("/interviews/question-bank/version", headers=student["headers"]).json()
     assert info["questions_with_misconception_checks"] >= 140
+
+
+def test_mcq_session_answers_and_safeguards(client, student):
+    h = student["headers"]
+    preview = client.get(
+        f"/interviews/questions/preview?resume_id={student['resume_id']}&technical=0&project=0&behavioral=0&internship=0&mcq=2",
+        headers=h,
+    )
+    assert preview.status_code == 200
+    preview_items = preview.json()
+    assert len(preview_items) == 2
+    assert all(p["question_format"] == "mcq" and len(p["options"]) == 4 for p in preview_items)
+    assert all("correct_option" not in p for p in preview_items)
+
+    # Start a mixed session with both MCQ and text technical questions (practice mode).
+    created = start(client, student, mode="practice", mix={"technical": 1, "mcq": 2, "project": 0, "behavioral": 0, "internship": 0})
+    assert created.status_code == 201
+    session = created.json()
+    mcqs = [q for q in session["questions"] if q["question_format"] == "mcq"]
+    assert len(mcqs) == 2
+    for q in mcqs:
+        assert len(q["options"]) == 4
+        # Never expose correct_option or explanation before submission or reveal.
+        assert q["correct_option"] is None
+        assert q["explanation"] is None
+
+    # Submitting blank / missing selected_option on MCQ returns 422.
+    bad = client.post(
+        f"/interviews/sessions/{session['session_id']}/questions/{mcqs[0]['question_id']}/answers",
+        headers=h,
+        json={"answer_text": "some text"},
+    )
+    assert bad.status_code == 422
+
+    # Look up the correct option in the bank for deterministic assertions.
+    from backend.services.question_bank import mcqs_for_skill
+    bank_q = next(item for item in mcqs_for_skill(mcqs[0]["skill"]) if item["question"] == mcqs[0]["text"])
+    correct_idx = bank_q["correct_option"]
+    wrong_idx = (correct_idx + 1) % 4
+
+    wrong_resp = client.post(
+        f"/interviews/sessions/{session['session_id']}/questions/{mcqs[0]['question_id']}/answers",
+        headers=h,
+        json={"selected_option": wrong_idx},
+    )
+    assert wrong_resp.status_code == 201
+    wrong_body = wrong_resp.json()
+    assert wrong_body["score"] == 0.0
+    assert wrong_body["selected_option"] == wrong_idx
+    assert wrong_body["evaluation"]["is_correct"] is False
+    assert wrong_body["evaluation"]["correct_option"] == correct_idx
+
+    # Retry with the correct option -> 100.0 and question now reveals correct_option + explanation.
+    right_resp = client.post(
+        f"/interviews/sessions/{session['session_id']}/questions/{mcqs[0]['question_id']}/answers",
+        headers=h,
+        json={"selected_option": correct_idx},
+    )
+    assert right_resp.status_code == 201
+    assert right_resp.json()["score"] == 100.0
+
+    refreshed = client.get(f"/interviews/sessions/{session['session_id']}", headers=h).json()
+    answered_mcq = next(q for q in refreshed["questions"] if q["question_id"] == mcqs[0]["question_id"])
+    unanswered_mcq = next(q for q in refreshed["questions"] if q["question_id"] == mcqs[1]["question_id"])
+    assert answered_mcq["correct_option"] == correct_idx
+    assert answered_mcq["explanation"]
+    assert unanswered_mcq["correct_option"] is None
+    assert unanswered_mcq["explanation"] is None
+
+    # Mock mode reveal also unlocks correct_option and explanation.
+    mock_session = start(client, student, mode="mock", mix={"technical": 0, "mcq": 1, "project": 0, "behavioral": 0, "internship": 0}).json()
+    mq = mock_session["questions"][0]
+    assert mq["correct_option"] is None and mq["explanation"] is None
+    revealed = client.post(f"/interviews/sessions/{mock_session['session_id']}/questions/{mq['question_id']}/reveal", headers=h)
+    assert revealed.status_code == 200
+    assert revealed.json()["correct_option"] is not None and revealed.json()["explanation"]
+
+
+def test_coding_and_mixed_sessions_api_and_security(client, student, create_user, monkeypatch):
+    from backend.services import code_sandbox, interview_service
+
+    h = student["headers"]
+    other_user = create_user()
+
+    # 1. Mixed session containing all 3 formats: text + mcq + coding
+    created = start(
+        client,
+        student,
+        mode="practice",
+        mix={"technical": 1, "mcq": 1, "coding": 1, "project": 0, "behavioral": 0, "internship": 0},
+    )
+    assert created.status_code == 201
+    session = created.json()
+    sid = session["session_id"]
+    questions = session["questions"]
+    assert len(questions) == 3
+
+    text_q = next(q for q in questions if q["question_format"] == "text")
+    mcq_q = next(q for q in questions if q["question_format"] == "mcq")
+    code_q = next(q for q in questions if q["question_format"] == "coding")
+    cqid = code_q["question_id"]
+
+    # Hidden test cases must NEVER be exposed to the client.
+    assert "hidden_test_cases" not in code_q
+    meta = code_q["coding_metadata"]
+    assert "hidden_test_cases" not in meta
+    assert len(meta["sample_test_cases"]) >= 2
+    assert set(meta["supported_languages"]) >= {"python", "java"}
+    assert meta["starter_code"]["python"] and meta["starter_code"]["java"]
+
+    # Ownership: another user cannot run or submit on this session.
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/run",
+        headers=other_user["headers"],
+        json={"language": "python", "source_code": "print(1)"},
+    ).status_code == 404
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/answers",
+        headers=other_user["headers"],
+        json={"language": "python", "source_code": "print(1)"},
+    ).status_code == 404
+
+    # Validation: invalid language or blank code returns 422.
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/run",
+        headers=h,
+        json={"language": "ruby", "source_code": "puts 1"},
+    ).status_code == 422
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/answers",
+        headers=h,
+        json={"language": "python", "source_code": "   "},
+    ).status_code == 422
+
+    # Sandbox unavailable returns 503 (never falls back to unsafe execution).
+    def fail_sandbox(*a, **kw):
+        raise code_sandbox.SandboxUnavailableError("Docker daemon is not running")
+
+    monkeypatch.setattr(interview_service, "execute_code", fail_sandbox)
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/run",
+        headers=h,
+        json={"language": "python", "source_code": "print(1)"},
+    ).status_code == 503
+
+    # Mock sandbox for deterministic Run Code (samples only) and Submit Code (full suite).
+    seen_calls = []
+
+    def fake_execute(language, source_code, test_cases, *, include_inputs=False, **kw):
+        seen_calls.append((language, len(test_cases), include_inputs))
+        if "compile_err" in source_code:
+            return code_sandbox.ExecutionResult(
+                language=language, execution_status="compilation_error",
+                passed_tests=0, total_tests=len(test_cases), execution_time_ms=20,
+                compile_error="Main.java:1: error: class expected", runtime_error="",
+                case_results=[
+                    code_sandbox.TestCaseResult(
+                        index=i, passed=False, actual_output="",
+                        expected_output=tc["expected_output"] if include_inputs else "",
+                        error="Compilation error", timed_out=False, elapsed_ms=0,
+                        input_preview=tc["input"] if include_inputs else None,
+                    )
+                    for i, tc in enumerate(test_cases)
+                ],
+            )
+        # Pass sample tests, fail 1 hidden test when "partial" is in source_code.
+        passed = len(test_cases) - (1 if ("partial" in source_code and len(test_cases) > 2) else 0)
+        return code_sandbox.ExecutionResult(
+            language=language,
+            execution_status="passed" if passed == len(test_cases) else "failed",
+            passed_tests=passed,
+            total_tests=len(test_cases),
+            execution_time_ms=45,
+            compile_error="",
+            runtime_error="",
+            case_results=[
+                code_sandbox.TestCaseResult(
+                    index=i, passed=(i < passed),
+                    actual_output=tc["expected_output"] if i < passed else "wrong",
+                    expected_output=tc["expected_output"] if include_inputs else "",
+                    error="", timed_out=False, elapsed_ms=10,
+                    input_preview=tc["input"] if include_inputs else None,
+                )
+                for i, tc in enumerate(test_cases)
+            ],
+        )
+
+    monkeypatch.setattr(interview_service, "execute_code", fake_execute)
+
+    # Run Code executes ONLY public sample test cases and persists draft code/result.
+    run_resp = client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/run",
+        headers=h,
+        json={"language": "python", "source_code": "# partial solution\nprint('ok')"},
+    )
+    assert run_resp.status_code == 200
+    run_body = run_resp.json()
+    assert run_body["total_tests"] == len(meta["sample_test_cases"])
+    assert len(run_body["sample_results"]) == len(meta["sample_test_cases"])
+    assert seen_calls[-1][2] is True  # include_inputs=True for samples
+
+    # Refreshing session restores submitted_language, submitted_code, and last_run_result.
+    restored = client.get(f"/interviews/sessions/{sid}", headers=h).json()
+    restored_code_q = next(q for q in restored["questions"] if q["question_id"] == cqid)
+    assert restored_code_q["submitted_language"] == "python"
+    assert "# partial solution" in restored_code_q["submitted_code"]
+    assert restored_code_q["last_run_result"]["passed_tests"] == len(meta["sample_test_cases"])
+
+    # Submit Code with Java compilation error -> score 0.0.
+    comp_resp = client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/answers",
+        headers=h,
+        json={"language": "java", "source_code": "// compile_err"},
+    )
+    assert comp_resp.status_code == 201
+    assert comp_resp.json()["score"] == 0.0
+    assert comp_resp.json()["execution_status"] == "compilation_error"
+
+    # Submit Code with partial pass (samples + hidden) -> proportional score, hidden data omitted.
+    part_resp = client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/answers",
+        headers=h,
+        json={"language": "python", "source_code": "# partial"},
+    )
+    assert part_resp.status_code == 201
+    part_body = part_resp.json()
+    assert part_body["total_tests"] > len(meta["sample_test_cases"])
+    assert part_body["passed_tests"] == part_body["total_tests"] - 1
+    assert part_body["score"] == round((part_body["passed_tests"] / part_body["total_tests"]) * 100.0, 1)
+
+    # Submit full passing Python solution -> 100.0.
+    full_resp = client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/answers",
+        headers=h,
+        json={"language": "python", "source_code": "# full pass"},
+    )
+    assert full_resp.status_code == 201
+    assert full_resp.json()["score"] == 100.0
+    assert full_resp.json()["execution_status"] == "passed"
+
+    # Answer the text and MCQ questions, then complete the mixed session.
+    assert answer(client, student, sid, text_q["question_id"], "A thorough technical explanation covering key points.").status_code == 201
+    from backend.services.question_bank import mcqs_for_skill
+    mcq_item = next(m for m in mcqs_for_skill(mcq_q["skill"]) if m["question"] == mcq_q["text"])
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{mcq_q['question_id']}/answers",
+        headers=h,
+        json={"selected_option": mcq_item["correct_option"]},
+    ).status_code == 201
+
+    completed = client.post(f"/interviews/sessions/{sid}/complete", headers=h)
+    assert completed.status_code == 200
+    summary = completed.json()["summary"]
+    assert summary["answered"] == 3 and summary["total"] == 3
+    assert summary["by_format"] == {
+        "text": {"total": 1, "answered": 1},
+        "mcq": {"total": 1, "answered": 1},
+        "coding": {"total": 1, "answered": 1},
+    }
+    assert summary["coding_summary"]["completed"] == 1
+    assert summary["coding_summary"]["passed_tests"] == full_resp.json()["total_tests"]
+
+
+def test_phase3_rate_limits_security_headers_and_disabled_sandbox(client, student, create_user, monkeypatch):
+    from backend.services import code_sandbox, interview_service
+    from backend.services.coding_rate_limit import reset_coding_rate_limits
+
+    reset_coding_rate_limits()
+    h = student["headers"]
+    other_user = create_user()
+
+    # Security headers appear on responses.
+    info = client.get("/interviews/question-bank/version", headers=h)
+    assert info.status_code == 200
+    assert info.headers["x-content-type-options"] == "nosniff"
+    assert info.headers["x-frame-options"] == "DENY"
+    assert info.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert "coding_sandbox_mode" in info.json()
+
+    session = start(
+        client,
+        student,
+        mode="practice",
+        mix={"technical": 1, "mcq": 1, "coding": 1, "project": 0, "behavioral": 0, "internship": 0},
+    ).json()
+    sid = session["session_id"]
+    code_q = next(q for q in session["questions"] if q["question_format"] == "coding")
+    mcq_q = next(q for q in session["questions"] if q["question_format"] == "mcq")
+    cqid = code_q["question_id"]
+
+    # When CODE_SANDBOX_MODE=disabled, coding execution returns 503 while text & MCQ still work.
+    monkeypatch.setenv("CODE_SANDBOX_MODE", "disabled")
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/run",
+        headers=h,
+        json={"language": "python", "source_code": "print(1)"},
+    ).status_code == 503
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{mcq_q['question_id']}/answers",
+        headers=h,
+        json={"selected_option": 0},
+    ).status_code == 201
+
+    # Mock sandbox and test per-user 429 rate limits on /run and coding /answers.
+    reset_coding_rate_limits()
+    monkeypatch.setenv("CODE_SANDBOX_MODE", "docker")
+    monkeypatch.setenv("CODING_RUN_RATE_LIMIT", "2")
+    monkeypatch.setenv("CODING_SUBMIT_RATE_LIMIT", "1")
+    monkeypatch.setattr(
+        interview_service,
+        "execute_code",
+        lambda lang, code, tcs, **kw: code_sandbox.ExecutionResult(
+            language=lang, execution_status="passed", passed_tests=len(tcs),
+            total_tests=len(tcs), execution_time_ms=10, compile_error="", runtime_error="",
+            case_results=[
+                code_sandbox.TestCaseResult(
+                    index=i, passed=True, actual_output=tc["expected_output"],
+                    expected_output=tc["expected_output"] if kw.get("include_inputs") else "",
+                    error="", timed_out=False, elapsed_ms=5,
+                    input_preview=tc["input"] if kw.get("include_inputs") else None,
+                )
+                for i, tc in enumerate(tcs)
+            ],
+        ),
+    )
+
+    for _ in range(2):
+        assert client.post(
+            f"/interviews/sessions/{sid}/questions/{cqid}/run",
+            headers=h,
+            json={"language": "python", "source_code": "print(1)"},
+        ).status_code == 200
+    limited_run = client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/run",
+        headers=h,
+        json={"language": "python", "source_code": "print(1)"},
+    )
+    assert limited_run.status_code == 429
+    assert int(limited_run.headers["retry-after"]) >= 1
+
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/answers",
+        headers=h,
+        json={"language": "python", "source_code": "print(1)"},
+    ).status_code == 201
+    limited_sub = client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/answers",
+        headers=h,
+        json={"language": "python", "source_code": "print(1)"},
+    )
+    assert limited_sub.status_code == 429
+    assert int(limited_sub.headers["retry-after"]) >= 1
+
+    # Different user's limit is independent (still gets 404 ownership, not 429).
+    assert client.post(
+        f"/interviews/sessions/{sid}/questions/{cqid}/run",
+        headers=other_user["headers"],
+        json={"language": "python", "source_code": "print(1)"},
+    ).status_code == 404
+    reset_coding_rate_limits()

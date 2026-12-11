@@ -9,8 +9,12 @@ import pytest
 from backend.services.question_bank import (
     bank_info,
     behavioral_bank,
+    coding_bank,
+    mcq_bank,
     technical_bank,
     validate_behavioral_bank,
+    validate_coding_bank,
+    validate_mcq_bank,
     validate_technical_bank,
 )
 from backend.services.skill_normalizer import SKILL_CATALOG
@@ -80,3 +84,46 @@ def test_invalid_technical_bank_rejected(change, message):
 def test_invalid_behavioral_bank_rejected(change):
     with pytest.raises(ValueError):
         validate_behavioral_bank(mutate(behavioral_bank(), change))
+
+
+def test_mcq_bank_quality_and_validation():
+    bank = mcq_bank()["mcqs"]
+    assert len(bank) >= 10
+    ids = set()
+    for skill, questions in bank.items():
+        assert skill in SKILL_CATALOG
+        assert sorted(q["difficulty"] for q in questions) == ["easy", "hard", "medium"]
+        for q in questions:
+            assert q["id"] not in ids
+            ids.add(q["id"])
+            assert len(q["options"]) == 4
+            assert isinstance(q["correct_option"], int) and 0 <= q["correct_option"] <= 3
+            assert q["explanation"].strip()
+    assert bank_info()["mcq_questions"] == sum(len(qs) for qs in bank.values())
+    with pytest.raises(ValueError):
+        validate_mcq_bank(mutate(mcq_bank(), lambda d: d["mcqs"]["Python"][0].__setitem__("correct_option", 4)))
+    with pytest.raises(ValueError):
+        validate_mcq_bank(mutate(mcq_bank(), lambda d: d["mcqs"]["Python"][0].__setitem__("options", ["a", "b", "c"])))
+
+
+def test_coding_bank_quality_coverage_and_validation():
+    bank = coding_bank()
+    questions = bank["questions"]
+    assert len(questions) == 12
+    expected_topics = {
+        "Arrays", "Strings", "Searching", "Sorting", "Hash Maps", "Two Pointers",
+        "Sliding Window", "Stack", "Queue", "Linked Lists", "Recursion", "Basic Dynamic Programming",
+    }
+    assert {q["topic"] for q in questions} == expected_topics
+    assert {q["difficulty"] for q in questions} == {"easy", "medium", "hard"}
+    for q in questions:
+        assert set(q["supported_languages"]) >= {"python", "java"}
+        assert len(q["sample_test_cases"]) >= 2
+        assert len(q["hidden_test_cases"]) >= 3
+        assert q["starter_code"]["python"].strip()
+        assert "public class Main" in q["starter_code"]["java"]
+    assert bank_info()["coding_questions"] == 12
+    with pytest.raises(ValueError):
+        validate_coding_bank(mutate(bank, lambda d: d["questions"][0].__setitem__("hidden_test_cases", [])))
+    with pytest.raises(ValueError):
+        validate_coding_bank(mutate(bank, lambda d: d["questions"][0].__setitem__("supported_languages", ["python"])))

@@ -22,10 +22,14 @@ from backend.schemas.interview_schema import (
     PreviewQuestion,
     ProgressOut,
     QuestionOut,
+    RunCodeRequest,
+    RunCodeResponse,
     SessionListItem,
     SessionOut,
 )
 from backend.services.answer_evaluator import label_for
+from backend.services.code_sandbox import SandboxUnavailableError, is_coding_enabled, sandbox_mode
+from backend.services.coding_rate_limit import CodingRateLimitExceeded, enforce_coding_rate_limit
 from backend.services.fact_base import NoExtractionError, build_fact_base
 from backend.services.interview_generator import GenerationRequest, generate_questions
 from backend.services.interview_service import (
@@ -33,6 +37,7 @@ from backend.services.interview_service import (
     complete_session,
     create_session,
     progress,
+    run_coding_sample,
     submit_answer,
 )
 from backend.services.llm import get_llm_provider
@@ -108,16 +113,28 @@ def session_question(session: InterviewSession, question_id: int) -> InterviewQu
 
 
 def question_out(session: InterviewSession, q: InterviewQuestion) -> QuestionOut:
-    visible = session.mode != "mock" or q.answered_at is not None or q.revealed_at is not None
+    answer_revealed = q.answered_at is not None or q.revealed_at is not None
+    visible = session.mode != "mock" or answer_revealed
+    q_format = q.question_format or "text"
+    is_mcq = q_format == "mcq"
+    is_coding = q_format == "coding"
     context = q.context or {}
     return QuestionOut(
-        question_id=q.question_id, position=q.position, category=q.category, difficulty=q.difficulty,
-        text=q.question_text, skill=context.get("skill"), skill_status=context.get("skill_status"),
+        question_id=q.question_id, position=q.position, category=q.category,
+        question_format=q_format, difficulty=q.difficulty,
+        text=q.question_text,
+        options=q.options if is_mcq else None,
+        correct_option=q.correct_option if (is_mcq and answer_revealed) else None,
+        coding_metadata=q.coding_metadata if is_coding else None,
+        submitted_language=q.submitted_language if is_coding else None,
+        submitted_code=q.submitted_code if is_coding else None,
+        last_run_result=q.last_run_result if is_coding else None,
+        skill=context.get("skill"), skill_status=context.get("skill_status"),
         source_fact_ids=q.source_fact_ids or [], time_limit_seconds=q.time_limit_seconds,
         answered=q.answered_at is not None, attempts=len(q.answers), latest_score=q.score,
         latest_feedback=q.feedback, evaluation=q.evaluation, revealed=q.revealed_at is not None,
         key_points=[p["point"] for p in (q.key_points or [])] if visible else None,
-        explanation=q.explanation if visible else None,
+        explanation=q.explanation if (answer_revealed if is_mcq else visible) else None,
         suggested_answer=q.suggested_answer if visible else None,
     )
 
@@ -137,7 +154,11 @@ def session_out(session: InterviewSession) -> SessionOut:
 def answer_out(answer: InterviewAnswer) -> AnswerOut:
     return AnswerOut(
         answer_id=answer.answer_id, question_id=answer.question_id, attempt=answer.attempt,
-        answer_text=answer.answer_text, time_taken_seconds=answer.time_taken_seconds,
+        answer_text=answer.answer_text, selected_option=answer.selected_option,
+        language=answer.language, source_code=answer.source_code,
+        execution_status=answer.execution_status, passed_tests=answer.passed_tests,
+        total_tests=answer.total_tests, execution_time_ms=answer.execution_time_ms,
+        time_taken_seconds=answer.time_taken_seconds,
         score=answer.score, label=label_for(answer.score), evaluation=answer.evaluation,
         feedback=answer.feedback, feedback_source=answer.feedback_source, created_at=answer.created_at,
     )
@@ -149,7 +170,10 @@ def answer_out(answer: InterviewAnswer) -> AnswerOut:
 
 @router.get("/question-bank/version")
 def question_bank_version(current_user: User = Depends(get_current_user)):
-    return bank_info()
+    info = bank_info()
+    info["coding_sandbox_mode"] = sandbox_mode()
+    info["coding_execution_enabled"] = is_coding_enabled()
+    return info
 
 
 @router.get("/questions/preview", response_model=list[PreviewQuestion])
@@ -160,20 +184,25 @@ def preview_questions(
     project: int = Query(default=2, ge=0, le=5),
     behavioral: int = Query(default=2, ge=0, le=5),
     internship: int = Query(default=1, ge=0, le=5),
+    mcq: int = Query(default=0, ge=0, le=10),
+    coding: int = Query(default=0, ge=0, le=5),
     difficulty: str = Query(default="mixed", pattern="^(mixed|easy|medium|hard)$"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if not 1 <= technical + project + behavioral + internship <= 15:
+    if not 1 <= technical + project + behavioral + internship + mcq + coding <= 15:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                             detail="The question mix must contain 1-15 questions")
     resume = owned_resume(db, resume_id, current_user)
     record = available_internship(db, internship_id)
     candidate = facts_or_422(db, resume)
     specs = generate_questions(candidate, record, GenerationRequest(
-        mix={"technical": technical, "project": project, "behavioral": behavioral, "internship": internship},
+        mix={"technical": technical, "project": project, "behavioral": behavioral,
+             "internship": internship, "mcq": mcq, "coding": coding},
         difficulty=difficulty, seed=0))
-    return [PreviewQuestion(category=q["category"], difficulty=q["difficulty"], text=q["text"],
+    return [PreviewQuestion(category=q["category"], question_format=q.get("question_format", "text"),
+                            difficulty=q["difficulty"], text=q["text"],
+                            options=q.get("options") if q.get("question_format") == "mcq" else None,
                             skill=q.get("skill"), skill_status=(q.get("context") or {}).get("skill_status"),
                             source_fact_ids=q.get("source_fact_ids") or []) for q in specs]
 
@@ -246,6 +275,33 @@ def reveal_answer(session_id: int, question_id: int, db: Session = Depends(get_d
     return question_out(session, question)
 
 
+@router.post("/sessions/{session_id}/questions/{question_id}/run", response_model=RunCodeResponse)
+def run_question_code(
+    session_id: int,
+    question_id: int,
+    request: RunCodeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    session = owned_session(db, session_id, current_user)
+    question = session_question(session, question_id)
+    try:
+        enforce_coding_rate_limit(current_user.user_id, "run")
+        return run_coding_sample(db, session, question, request.language, request.source_code)
+    except CodingRateLimitExceeded as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        )
+    except SessionClosedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except SandboxUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
+
+
 @router.post("/sessions/{session_id}/questions/{question_id}/answers",
              response_model=AnswerOut, status_code=status.HTTP_201_CREATED)
 def answer_question(
@@ -267,11 +323,45 @@ def answer_question(
     except NoExtractionError:
         candidate = None
 
+    q_format = question.question_format or "text"
+    if q_format == "mcq":
+        if request.selected_option is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="selected_option (0-3) is required for MCQ questions.",
+            )
+    elif q_format == "coding":
+        if not request.language or not request.source_code or not request.source_code.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="language and non-empty source_code are required for coding questions.",
+            )
+        try:
+            enforce_coding_rate_limit(current_user.user_id, "submit")
+        except CodingRateLimitExceeded as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=str(exc),
+                headers={"Retry-After": str(exc.retry_after)},
+            )
+    elif not request.answer_text or not request.answer_text.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Answer must not be blank.",
+        )
+
     try:
-        answer = submit_answer(db, session, question, request.answer_text, request.time_taken_seconds,
-                               candidate, provider)
+        answer = submit_answer(
+            db, session, question, request.answer_text, request.time_taken_seconds,
+            candidate, provider, selected_option=request.selected_option,
+            language=request.language, source_code=request.source_code,
+        )
     except SessionClosedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except SandboxUnavailableError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
     return answer_out(answer)
 
 

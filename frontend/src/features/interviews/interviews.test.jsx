@@ -148,7 +148,7 @@ describe("Interview preparation landing page", () => {
     await user.click(within(startForm()).getByRole("button", { name: "Start interview" }));
     await waitFor(() => expect(location()).toBe("/interview-prep/sessions/41"));
     expect(bodies).toEqual([{
-      resume_id: 12, internship_id: null, mode: "practice", mix: { technical: 3, project: 2, behavioral: 2, internship: 1 },
+      resume_id: 12, internship_id: null, mode: "practice", mix: { technical: 3, mcq: 0, coding: 0, project: 2, behavioral: 2, internship: 1 },
       difficulty: "mixed", time_limit_seconds: null, use_llm: false, llm_consent: false,
     }]);
     expect(await screen.findByText(/Your questions are ready/)).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe("Interview preparation landing page", () => {
     await user.click(screen.getByRole("button", { name: "Start interview" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toEqual({
-      resume_id: 5, internship_id: 99, mode: "mock", mix: { technical: 5, project: 2, behavioral: 2, internship: 1 },
+      resume_id: 5, internship_id: 99, mode: "mock", mix: { technical: 5, mcq: 0, coding: 0, project: 2, behavioral: 2, internship: 1 },
       difficulty: "hard", time_limit_seconds: 120, use_llm: false, llm_consent: false,
     });
   });
@@ -606,5 +606,246 @@ describe("Interview helpers", () => {
     expect(categoryLabel("behavioral")).toBe("Behavioural");
     expect(sessionStatus("in_progress").label).toBe("In progress");
     expect([scoreTone(80), scoreTone(50), scoreTone(10), scoreTone(null)]).toEqual(["success", "warning", "danger", "neutral"]);
+  });
+
+  it("renders MCQ options, validates selection, and submits selected_option", async () => {
+    const mcqQuestion = {
+      question_id: 901,
+      position: 1,
+      category: "technical",
+      question_format: "mcq",
+      difficulty: "easy",
+      text: "Which Python data type is immutable after creation?",
+      options: ["list", "dict", "tuple", "set"],
+      correct_option: null,
+      skill: "Python",
+      skill_status: "listed",
+      source_fact_ids: [],
+      time_limit_seconds: null,
+      answered: false,
+      attempts: 0,
+      latest_score: null,
+      latest_feedback: null,
+      evaluation: null,
+      revealed: false,
+      key_points: null,
+      explanation: null,
+      suggested_answer: null,
+    };
+    const mcqSession = {
+      ...SESSION,
+      session_id: 77,
+      total_questions: 1,
+      answered_count: 0,
+      questions: [mcqQuestion],
+    };
+    backend({ sessions: [LIST_ITEM(mcqSession)] });
+    let answered = false;
+    server.use(
+      http.get("/api/interviews/sessions/77", () =>
+        HttpResponse.json(
+          answered
+            ? {
+                ...mcqSession,
+                answered_count: 1,
+                questions: [
+                  {
+                    ...mcqQuestion,
+                    answered: true,
+                    attempts: 1,
+                    latest_score: 100,
+                    correct_option: 2,
+                    explanation: "A tuple is immutable in Python.",
+                  },
+                ],
+              }
+            : mcqSession
+        )
+      )
+    );
+    const bodies = capturePost("/api/interviews/sessions/77/questions/901/answers", () => {
+      answered = true;
+      return HttpResponse.json(
+        {
+          answer_id: 501,
+          question_id: 901,
+          attempt: 1,
+          answer_text: "tuple",
+          selected_option: 2,
+          time_taken_seconds: 5,
+          score: 100,
+          label: "Strong",
+          evaluation: { is_correct: true, correct_option: 2, components: { accuracy: 1 }, method: "mcq" },
+          feedback: "MCQ Correct (100/100).\nYour choice: tuple.\nA tuple is immutable in Python.",
+          feedback_source: "rubric",
+          created_at: "2026-12-03T10:00:00Z",
+        },
+        { status: 201 }
+      );
+    });
+
+    renderAt("/interview-prep/sessions/77");
+    const user = userEvent.setup();
+    expect(await screen.findByText("Which Python data type is immutable after creation?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Submit answer" }));
+    expect(await screen.findByText("Select an answer option before submitting.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+
+    await user.click(screen.getByRole("radio", { name: /C\.\s*tuple/ }));
+    await user.click(screen.getByRole("button", { name: "Submit answer" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].selected_option).toBe(2);
+    expect(await screen.findByText(/Correct answer: C\. tuple/)).toBeInTheDocument();
+  });
+
+  it("renders Coding workspace, runs sample tests, switches languages, submits code, and shows summary breakdown", async () => {
+    const codingQuestion = {
+      question_id: 902,
+      position: 1,
+      category: "technical",
+      question_format: "coding",
+      difficulty: "easy",
+      text: "Two Sum Indices",
+      coding_metadata: {
+        title: "Two Sum Indices",
+        topic: "Hash Maps",
+        problem_statement: "Find two indices i < j such that nums[i] + nums[j] == target.",
+        supported_languages: ["python", "java"],
+        input_description: "Line 1: N and T. Line 2: N integers.",
+        output_description: "Print i j.",
+        constraints: "2 <= N <= 10^5",
+        starter_code: {
+          python: "def two_sum(nums, target):\n    pass",
+          java: "public class Main { public static void main(String[] args) {} }",
+        },
+        sample_test_cases: [
+          { input: "4 9\n2 7 11 15\n", expected_output: "0 1", explanation: "2 + 7 = 9." },
+        ],
+      },
+      submitted_language: null,
+      submitted_code: null,
+      last_run_result: null,
+      skill: "Hash Maps",
+      skill_status: "coding",
+      source_fact_ids: [],
+      time_limit_seconds: null,
+      answered: false,
+      attempts: 0,
+      latest_score: null,
+      latest_feedback: null,
+      evaluation: null,
+      revealed: false,
+      key_points: null,
+      explanation: null,
+      suggested_answer: null,
+    };
+    const codingSession = {
+      ...SESSION,
+      session_id: 88,
+      total_questions: 1,
+      answered_count: 0,
+      questions: [codingQuestion],
+    };
+    backend({ sessions: [LIST_ITEM(codingSession)] });
+    let submitted = false;
+    server.use(
+      http.get("/api/interviews/sessions/88", () =>
+        HttpResponse.json(
+          submitted
+            ? {
+                ...codingSession,
+                status: "completed",
+                answered_count: 1,
+                score: 100,
+                summary: {
+                  overall_score: 100,
+                  label: "Excellent",
+                  scoring_method: "Unweighted average across all questions (0-100); unanswered questions count as 0.",
+                  answered: 1,
+                  total: 1,
+                  by_format: { coding: { total: 1, answered: 1 } },
+                  coding_summary: { completed: 1, total: 1, passed_tests: 4, total_tests: 4 },
+                  by_category: { technical: 100 },
+                  strengths: ["technical: Two Sum Indices"],
+                  improvements: [],
+                },
+                questions: [
+                  {
+                    ...codingQuestion,
+                    answered: true,
+                    attempts: 1,
+                    latest_score: 100,
+                    submitted_language: "java",
+                    submitted_code: "public class Main { /* solved */ }",
+                    latest_feedback: "All 4 test cases passed (100.0/100).",
+                    evaluation: { label: "Excellent", passed_tests: 4, total_tests: 4, method: "coding_sandbox" },
+                  },
+                ],
+              }
+            : codingSession
+        )
+      )
+    );
+    const runBodies = capturePost("/api/interviews/sessions/88/questions/902/run", () =>
+      HttpResponse.json({
+        language: "java",
+        execution_status: "passed",
+        passed_tests: 1,
+        total_tests: 1,
+        execution_time_ms: 35,
+        compile_error: "",
+        runtime_error: "",
+        sample_results: [
+          { index: 0, passed: true, input: "4 9\n2 7 11 15\n", expected_output: "0 1", actual_output: "0 1", error: "", timed_out: false, elapsed_ms: 35 },
+        ],
+      })
+    );
+    const submitBodies = capturePost("/api/interviews/sessions/88/questions/902/answers", () => {
+      submitted = true;
+      return HttpResponse.json(
+        {
+          answer_id: 601,
+          question_id: 902,
+          attempt: 1,
+          answer_text: "public class Main { /* solved */ }",
+          language: "java",
+          source_code: "public class Main { /* solved */ }",
+          execution_status: "passed",
+          passed_tests: 4,
+          total_tests: 4,
+          execution_time_ms: 60,
+          time_taken_seconds: 12,
+          score: 100,
+          label: "Excellent",
+          evaluation: { label: "Excellent", passed_tests: 4, total_tests: 4, method: "coding_sandbox" },
+          feedback: "All 4 test cases passed (100.0/100).",
+          feedback_source: "rubric",
+          created_at: "2026-12-05T10:00:00Z",
+        },
+        { status: 201 }
+      );
+    });
+
+    renderAt("/interview-prep/sessions/88");
+    const user = userEvent.setup();
+    expect(await screen.findByText("Two Sum Indices")).toBeInTheDocument();
+    expect(screen.getByText(/Find two indices i < j/)).toBeInTheDocument();
+
+    const editor = screen.getByLabelText("Source code editor");
+    expect(editor).toHaveValue("def two_sum(nums, target):\n    pass");
+
+    await user.selectOptions(screen.getByLabelText("Language"), "java");
+    expect(editor).toHaveValue("public class Main { public static void main(String[] args) {} }");
+
+    await user.click(screen.getByRole("button", { name: "Run Code" }));
+    await waitFor(() => expect(runBodies).toHaveLength(1));
+    expect(runBodies[0].language).toBe("java");
+    expect(await screen.findByText(/1\/1 samples passed/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Submit Code" }));
+    await waitFor(() => expect(submitBodies).toHaveLength(1));
+    expect(submitBodies[0].language).toBe("java");
+    expect(await screen.findByText(/All 4 test cases passed/)).toBeInTheDocument();
+    expect(await screen.findByText(/1\/1 \(4\/4 tests\)/)).toBeInTheDocument();
   });
 });

@@ -1,0 +1,457 @@
+{
+  "version": "2026.12-mcq-v1",
+  "mcqs": {
+    "Python": [
+      {
+        "id": "mcq-py-1",
+        "difficulty": "easy",
+        "question": "Which Python data type is immutable after creation?",
+        "options": ["list", "dict", "tuple", "set"],
+        "correct_option": 2,
+        "explanation": "A tuple is immutable in Python, whereas lists, dicts, and sets can be modified in place after creation."
+      },
+      {
+        "id": "mcq-py-2",
+        "difficulty": "medium",
+        "question": "What does a Python generator function return when called?",
+        "options": [
+          "A list of all yielded values",
+          "An iterator object that yields values lazily",
+          "A tuple containing the first and last value",
+          "None until list() is called"
+        ],
+        "correct_option": 1,
+        "explanation": "Calling a function that contains yield returns a generator iterator without executing its body immediately; values are produced lazily on each next() call."
+      },
+      {
+        "id": "mcq-py-3",
+        "difficulty": "hard",
+        "question": "Why does Python's Global Interpreter Lock (GIL) limit CPU-bound multi-threading in CPython?",
+        "options": [
+          "It prevents threads from sharing heap memory",
+          "It allows only one thread to execute Python bytecode at a time per process",
+          "It disables asyncio event loops when threads are spawned",
+          "It forces all threads to run sequentially on a single OS kernel call"
+        ],
+        "correct_option": 1,
+        "explanation": "In CPython, the GIL serializes execution of Python bytecode so only one thread runs bytecode at once per process, making multiprocessing or native extensions preferable for CPU-bound parallelism."
+      }
+    ],
+    "JavaScript": [
+      {
+        "id": "mcq-js-1",
+        "difficulty": "easy",
+        "question": "Which keyword declares a block-scoped variable that cannot be reassigned?",
+        "options": ["var", "let", "const", "static"],
+        "correct_option": 2,
+        "explanation": "const creates a block-scoped binding that cannot be reassigned, unlike let (reassignable) and var (function-scoped)."
+      },
+      {
+        "id": "mcq-js-2",
+        "difficulty": "medium",
+        "question": "In the JavaScript event loop, which queue runs immediately after the current call stack clears and before the next macrotask?",
+        "options": [
+          "The microtask queue (e.g., Promise callbacks)",
+          "The timer queue (setTimeout)",
+          "The I/O polling queue",
+          "The animation frame queue"
+        ],
+        "correct_option": 0,
+        "explanation": "All queued microtasks, such as resolved Promise .then() callbacks, drain completely after the current synchronous call stack finishes and before the next macrotask."
+      },
+      {
+        "id": "mcq-js-3",
+        "difficulty": "hard",
+        "question": "What is a closure in JavaScript?",
+        "options": [
+          "A function that automatically freezes all global variables",
+          "A function bundled with references to its lexical surrounding scope",
+          "A syntax block that prevents garbage collection of DOM nodes",
+          "A class method bound only at compile time"
+        ],
+        "correct_option": 1,
+        "explanation": "A closure is formed when a function retains access to variables from its outer lexical scope even after the outer function has returned."
+      }
+    ],
+    "React": [
+      {
+        "id": "mcq-react-1",
+        "difficulty": "easy",
+        "question": "Why should list items rendered with Array.prototype.map in React have a stable key prop?",
+        "options": [
+          "To style odd and even rows automatically",
+          "To help React identify which items changed, were added, or were removed during reconciliation",
+          "To prevent props from being passed to child components",
+          "To convert functional components into class components"
+        ],
+        "correct_option": 1,
+        "explanation": "Keys give elements a stable identity across renders so React's reconciliation algorithm can reuse existing DOM nodes and preserve component state accurately."
+      },
+      {
+        "id": "mcq-react-2",
+        "difficulty": "medium",
+        "question": "When does a useEffect hook with an empty dependency array [] run in a mounted component?",
+        "options": [
+          "On every re-render of the component",
+          "Before the initial DOM paint synchronously",
+          "Once after the initial render (and its cleanup runs on unmount)",
+          "Only when props change"
+        ],
+        "correct_option": 2,
+        "explanation": "An empty dependency array tells React the effect does not depend on any props or state, so it runs once after mount and cleans up on unmount."
+      },
+      {
+        "id": "mcq-react-3",
+        "difficulty": "hard",
+        "question": "What is the main purpose of React's useCallback hook?",
+        "options": [
+          "To cache asynchronous HTTP responses in localStorage",
+          "To memoize a function reference across renders unless its dependencies change",
+          "To force a synchronous state update inside event handlers",
+          "To replace Context providers for global state"
+        ],
+        "correct_option": 1,
+        "explanation": "useCallback returns a memoized callback reference that only changes when one of its dependencies changes, helping avoid unnecessary child re-renders when paired with React.memo."
+      }
+    ],
+    "SQL": [
+      {
+        "id": "mcq-sql-1",
+        "difficulty": "easy",
+        "question": "Which SQL clause filters groups after an aggregate function such as COUNT or SUM is computed?",
+        "options": ["WHERE", "HAVING", "ORDER BY", "DISTINCT"],
+        "correct_option": 1,
+        "explanation": "WHERE filters individual rows before grouping, whereas HAVING filters grouped rows after GROUP BY and aggregate functions are evaluated."
+      },
+      {
+        "id": "mcq-sql-2",
+        "difficulty": "medium",
+        "question": "What does a LEFT JOIN between table A and table B return?",
+        "options": [
+          "Only rows that have matching keys in both A and B",
+          "All rows from B and matching rows from A",
+          "All rows from A, with NULLs for B columns when there is no match",
+          "The Cartesian product of A and B"
+        ],
+        "correct_option": 2,
+        "explanation": "LEFT JOIN preserves every row from the left table A and fills columns from B with NULL whenever no matching row exists in B."
+      },
+      {
+        "id": "mcq-sql-3",
+        "difficulty": "hard",
+        "question": "Which trade-off occurs when adding many B-tree indexes to a heavily written SQL table?",
+        "options": [
+          "SELECT queries become slower while INSERTs become faster",
+          "Read queries can speed up, but INSERT, UPDATE, and DELETE incur extra index maintenance overhead",
+          "Foreign key constraints are automatically disabled",
+          "NULL values can no longer be stored in indexed columns"
+        ],
+        "correct_option": 1,
+        "explanation": "Indexes accelerate selective reads and lookups, but every write that modifies indexed columns must also update each affected index structure and consume additional disk space."
+      }
+    ],
+    "FastAPI": [
+      {
+        "id": "mcq-fastapi-1",
+        "difficulty": "easy",
+        "question": "Which library does FastAPI use for request and response data validation and serialization?",
+        "options": ["Marshmallow", "Pydantic", "WTForms", "Cerberus"],
+        "correct_option": 1,
+        "explanation": "FastAPI builds on Pydantic models and Python type hints to validate incoming payloads, serialize responses, and generate OpenAPI schemas."
+      },
+      {
+        "id": "mcq-fastapi-2",
+        "difficulty": "medium",
+        "question": "What happens in FastAPI if you define a blocking synchronous def path operation instead of async def?",
+        "options": [
+          "FastAPI raises a startup error",
+          "FastAPI runs it in an external threadpool so it does not block the main asyncio event loop",
+          "It runs on a separate database server",
+          "FastAPI converts it into a WebSocket endpoint"
+        ],
+        "correct_option": 1,
+        "explanation": "Starlette/FastAPI executes standard def endpoints in a worker threadpool, keeping the event loop responsive, whereas async def runs directly on the event loop."
+      },
+      {
+        "id": "mcq-fastapi-3",
+        "difficulty": "hard",
+        "question": "How does FastAPI's Depends() mechanism support clean resource management for database sessions?",
+        "options": [
+          "By storing sessions in browser cookies",
+          "By supporting generator dependencies using yield so teardown code runs after the response is sent",
+          "By bypassing middleware for every route",
+          "By caching all GET responses in memory"
+        ],
+        "correct_option": 1,
+        "explanation": "A dependency using yield executes setup before the route handler, injects the yielded resource (like a DB session), and runs cleanup in the finally block after the request finishes."
+      }
+    ],
+    "Docker": [
+      {
+        "id": "mcq-docker-1",
+        "difficulty": "easy",
+        "question": "What is the primary difference between a Docker image and a Docker container?",
+        "options": [
+          "An image is a read-only template; a container is a runnable instance of that image",
+          "A container is stored on Docker Hub; an image only exists in RAM",
+          "Images can only run on Windows; containers only run on Linux",
+          "There is no difference; the terms are interchangeable"
+        ],
+        "correct_option": 0,
+        "explanation": "A Docker image is an immutable, layered blueprint, while a container is a live, isolated process instance created from that image with a writable layer."
+      },
+      {
+        "id": "mcq-docker-2",
+        "difficulty": "medium",
+        "question": "Why should you copy dependency manifests (like requirements.txt or package.json) and install dependencies before copying the rest of the source code in a Dockerfile?",
+        "options": [
+          "Docker refuses to build if source files come first",
+          "To maximize layer cache reuse so dependencies are not reinstalled on every code edit",
+          "To reduce the number of exposed ports",
+          "To automatically encrypt the final image"
+        ],
+        "correct_option": 1,
+        "explanation": "Docker caches each instruction layer; placing infrequently changing dependency installation before frequent source code copies avoids re-running package installs on every code change."
+      },
+      {
+        "id": "mcq-docker-3",
+        "difficulty": "hard",
+        "question": "What is the key benefit of a multi-stage Docker build?",
+        "options": [
+          "It runs multiple databases inside one container",
+          "It separates build-time toolchains from the final runtime image, reducing image size and attack surface",
+          "It replaces docker-compose networking",
+          "It allows containers to share the same PID 1 across hosts"
+        ],
+        "correct_option": 1,
+        "explanation": "Multi-stage builds compile or bundle artifacts in an earlier stage and copy only the needed runtime outputs into a minimal final stage."
+      }
+    ],
+    "Git": [
+      {
+        "id": "mcq-git-1",
+        "difficulty": "easy",
+        "question": "Which Git command records staged changes into the local repository history?",
+        "options": ["git push", "git commit", "git fetch", "git clone"],
+        "correct_option": 1,
+        "explanation": "git commit creates a new commit object from the staged snapshot in the local repository."
+      },
+      {
+        "id": "mcq-git-2",
+        "difficulty": "medium",
+        "question": "How does git fetch differ from git pull?",
+        "options": [
+          "git fetch downloads remote updates without modifying your current working branch; git pull fetches and integrates them",
+          "git pull only updates tags; git fetch deletes untracked files",
+          "git fetch pushes local commits; git pull resets HEAD",
+          "They are identical aliases"
+        ],
+        "correct_option": 0,
+        "explanation": "git fetch updates remote-tracking refs safely without touching your working tree or current branch, whereas git pull runs fetch followed by merge or rebase."
+      },
+      {
+        "id": "mcq-git-3",
+        "difficulty": "hard",
+        "question": "Why should you avoid running git rebase on commits that have already been pushed to a shared branch?",
+        "options": [
+          "Git forbids rebasing branches with more than two commits",
+          "Rebasing rewrites commit hashes, which breaks history for collaborators who pulled the original commits",
+          "Rebasing permanently deletes all stashed files",
+          "Rebasing converts binary files into text diffs"
+        ],
+        "correct_option": 1,
+        "explanation": "Rebasing creates brand-new commit objects with new SHA-1 hashes; rewriting shared history forces force-pushes and causes divergence for teammates."
+      }
+    ],
+    "Java": [
+      {
+        "id": "mcq-java-1",
+        "difficulty": "easy",
+        "question": "In Java, how does == differ from .equals() when comparing two String objects?",
+        "options": [
+          "== compares character contents; .equals() compares memory addresses",
+          "== compares object references; .equals() compares string content",
+          "Both always compare character contents",
+          ".equals() only works on primitive types"
+        ],
+        "correct_option": 1,
+        "explanation": "== checks whether two references point to the exact same object in memory, whereas String.equals() compares the sequence of characters."
+      },
+      {
+        "id": "mcq-java-2",
+        "difficulty": "medium",
+        "question": "Which collection guarantees O(1) average-time lookup by key and permits one null key in Java?",
+        "options": ["TreeMap", "HashMap", "ArrayList", "PriorityQueue"],
+        "correct_option": 1,
+        "explanation": "HashMap uses hashing for O(1) average-case get/put operations and allows one null key, unlike TreeMap (sorted, O(log n), no null key with natural ordering)."
+      },
+      {
+        "id": "mcq-java-3",
+        "difficulty": "hard",
+        "question": "Why is it required in Java that two objects equal by equals() must return the same hashCode()?",
+        "options": [
+          "So the JVM garbage collector can free them together",
+          "So hash-based collections like HashMap and HashSet place equal objects in the same bucket and find them reliably",
+          "So Comparable.compareTo() compiles without warnings",
+          "So reflection can serialize private fields"
+        ],
+        "correct_option": 1,
+        "explanation": "Hash-based collections locate a bucket using hashCode() before calling equals(); breaking the equals/hashCode contract causes lookups to miss equal keys."
+      }
+    ],
+    "TypeScript": [
+      {
+        "id": "mcq-ts-1",
+        "difficulty": "easy",
+        "question": "What is the main advantage of using unknown instead of any in TypeScript?",
+        "options": [
+          "unknown disables all type checking at compile time",
+          "unknown forces type narrowing or checks before using the value, preserving type safety",
+          "unknown automatically converts strings to numbers at runtime",
+          "unknown can only be used in class constructors"
+        ],
+        "correct_option": 1,
+        "explanation": "Unlike any, which opts out of type checking, unknown requires you to narrow or validate the value's type before performing operations on it."
+      },
+      {
+        "id": "mcq-ts-2",
+        "difficulty": "medium",
+        "question": "What does the TypeScript utility type Partial<T> do?",
+        "options": [
+          "Removes all methods from T",
+          "Makes all properties of T optional",
+          "Makes all properties of T readonly",
+          "Extracts only string keys from T"
+        ],
+        "correct_option": 1,
+        "explanation": "Partial<T> constructs a type with all properties of T set to optional, which is useful for update or patch payloads."
+      },
+      {
+        "id": "mcq-ts-3",
+        "difficulty": "hard",
+        "question": "How does a discriminated union help TypeScript narrow types safely?",
+        "options": [
+          "By inspecting a shared literal property (such as status or kind) in switch/if checks to narrow each member type",
+          "By generating runtime reflection classes in JavaScript",
+          "By forcing every union member to extend Array",
+          "By disabling strictNullChecks in tsconfig"
+        ],
+        "correct_option": 0,
+        "explanation": "A common literal discriminant field lets TypeScript's control-flow analysis narrow a union to the exact variant inside each branch."
+      }
+    ],
+    "Node.js": [
+      {
+        "id": "mcq-node-1",
+        "difficulty": "easy",
+        "question": "Which built-in mechanism allows Node.js to handle many concurrent I/O operations on a single JavaScript thread?",
+        "options": [
+          "Spinning up one OS process per HTTP request",
+          "The non-blocking event loop backed by libuv",
+          "Compiling JavaScript directly into SQL",
+          "Disabling asynchronous callbacks"
+        ],
+        "correct_option": 1,
+        "explanation": "Node.js delegates I/O to the OS and libuv threadpool, using the non-blocking event loop to resume callbacks when I/O completes."
+      },
+      {
+        "id": "mcq-node-2",
+        "difficulty": "medium",
+        "question": "Why are Streams preferred over fs.readFile when serving very large files in Node.js?",
+        "options": [
+          "Streams automatically compress files into ZIP format",
+          "Streams process data chunk by chunk with bounded memory instead of loading the entire file into RAM",
+          "fs.readFile cannot read binary files",
+          "Streams bypass file system permissions"
+        ],
+        "correct_option": 1,
+        "explanation": "Streaming reads and writes small chunks incrementally with backpressure, keeping memory usage low and constant regardless of file size."
+      },
+      {
+        "id": "mcq-node-3",
+        "difficulty": "hard",
+        "question": "What problem can an unhandled CPU-intensive synchronous loop cause in an Express/Node.js server?",
+        "options": [
+          "It only affects the single client that triggered it",
+          "It blocks the single event loop thread, stalling all other concurrent requests",
+          "It automatically restarts the database",
+          "It converts all Promises into synchronous calls"
+        ],
+        "correct_option": 1,
+        "explanation": "Because JavaScript execution in a Node.js process shares one event loop thread, long synchronous CPU work blocks incoming requests and timers until it completes."
+      }
+    ],
+    "PostgreSQL": [
+      {
+        "id": "mcq-pg-1",
+        "difficulty": "easy",
+        "question": "Which PostgreSQL command inspects the actual execution plan and timing of a query?",
+        "options": ["DESCRIBE TABLE", "EXPLAIN ANALYZE", "SHOW INDEXES", "CHECK QUERY"],
+        "correct_option": 1,
+        "explanation": "EXPLAIN ANALYZE executes the query and reports both the planner's chosen plan and actual runtime execution statistics."
+      },
+      {
+        "id": "mcq-pg-2",
+        "difficulty": "medium",
+        "question": "How does PostgreSQL's JSONB type differ from JSON?",
+        "options": [
+          "JSONB stores a decomposed binary representation that supports indexing and faster querying",
+          "JSONB only accepts arrays, not objects",
+          "JSON is faster to query than JSONB",
+          "JSONB cannot store nested keys"
+        ],
+        "correct_option": 0,
+        "explanation": "JSONB parses and stores JSON in a binary format, enabling GIN indexing and faster key/path lookups at a small write-time parsing cost."
+      },
+      {
+        "id": "mcq-pg-3",
+        "difficulty": "hard",
+        "question": "What does MVCC (Multi-Version Concurrency Control) achieve in PostgreSQL?",
+        "options": [
+          "It locks the entire table during every SELECT",
+          "Readers do not block writers and writers do not block readers because transactions see consistent row snapshots",
+          "It eliminates the need for primary keys",
+          "It replicates tables automatically across regions"
+        ],
+        "correct_option": 1,
+        "explanation": "MVCC maintains row versions so each transaction sees a consistent snapshot without read-write lock contention."
+      }
+    ],
+    "REST API": [
+      {
+        "id": "mcq-rest-1",
+        "difficulty": "easy",
+        "question": "Which HTTP status code indicates that a new resource was successfully created?",
+        "options": ["200 OK", "201 Created", "204 No Content", "400 Bad Request"],
+        "correct_option": 1,
+        "explanation": "201 Created signals that the request succeeded and led to the creation of one or more new resources."
+      },
+      {
+        "id": "mcq-rest-2",
+        "difficulty": "medium",
+        "question": "Which HTTP methods are expected to be idempotent when implemented according to REST conventions?",
+        "options": [
+          "POST and PATCH",
+          "GET, PUT, and DELETE",
+          "Only POST",
+          "None of the HTTP methods"
+        ],
+        "correct_option": 1,
+        "explanation": "Repeating identical GET, PUT, or DELETE requests leaves the server in the same resource state as a single request, whereas POST is generally non-idempotent."
+      },
+      {
+        "id": "mcq-rest-3",
+        "difficulty": "hard",
+        "question": "When is cursor-based pagination preferred over offset-based pagination in a REST API?",
+        "options": [
+          "When datasets are small and never updated",
+          "When paginating large or frequently changing datasets where OFFSET would skip/duplicate rows or degrade on deep pages",
+          "When the client needs random page jumps to page 500 without queries",
+          "When returning unauthenticated static HTML"
+        ],
+        "correct_option": 1,
+        "explanation": "Cursor (keyset) pagination uses an indexed marker instead of scanning and discarding OFFSET rows, avoiding duplicate/skipped items on live feeds and keeping deep pagination fast."
+      }
+    ]
+  }
+}

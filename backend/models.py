@@ -1100,6 +1100,14 @@ class InterviewQuestion(Base):
             "score >= 0 AND score <= 100",
             name="ck_interview_questions_score_range",
         ),
+        CheckConstraint(
+            "question_format IN ('text', 'mcq', 'coding')",
+            name="ck_interview_questions_format",
+        ),
+        CheckConstraint(
+            "correct_option IS NULL OR (correct_option >= 0 AND correct_option <= 3)",
+            name="ck_interview_questions_correct_option_range",
+        ),
         UniqueConstraint("session_id", "position", name="uq_interview_question_position"),
     )
 
@@ -1144,6 +1152,18 @@ class InterviewQuestion(Base):
     revealed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     evaluation: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Added for MCQ interview question support (additive migration).
+    question_format: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="text", server_default="text"
+    )
+    options: Mapped[list[str] | None] = mapped_column(JSON)
+    correct_option: Mapped[int | None] = mapped_column(Integer)
+    # Added for Coding interview question support (additive migration).
+    coding_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    hidden_test_cases: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    submitted_language: Mapped[str | None] = mapped_column(String(20))
+    submitted_code: Mapped[str | None] = mapped_column(Text)
+    last_run_result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     session: Mapped["InterviewSession"] = relationship(
         back_populates="questions"
@@ -1165,6 +1185,14 @@ class InterviewAnswer(Base):
         UniqueConstraint("question_id", "attempt", name="uq_interview_answer_attempt"),
         CheckConstraint("score >= 0 AND score <= 100", name="ck_interview_answers_score_range"),
         CheckConstraint("feedback_source IN ('rubric', 'llm')", name="ck_interview_answers_feedback_source"),
+        CheckConstraint(
+            "selected_option IS NULL OR (selected_option >= 0 AND selected_option <= 3)",
+            name="ck_interview_answers_selected_option_range",
+        ),
+        CheckConstraint(
+            "language IS NULL OR language IN ('python', 'java')",
+            name="ck_interview_answers_language",
+        ),
     )
 
     answer_id: Mapped[int] = mapped_column(primary_key=True)
@@ -1175,6 +1203,13 @@ class InterviewAnswer(Base):
     )
     attempt: Mapped[int] = mapped_column(Integer, nullable=False)
     answer_text: Mapped[str] = mapped_column(Text, nullable=False)
+    selected_option: Mapped[int | None] = mapped_column(Integer)
+    language: Mapped[str | None] = mapped_column(String(20))
+    source_code: Mapped[str | None] = mapped_column(Text)
+    execution_status: Mapped[str | None] = mapped_column(String(30))
+    passed_tests: Mapped[int | None] = mapped_column(Integer)
+    total_tests: Mapped[int | None] = mapped_column(Integer)
+    execution_time_ms: Mapped[int | None] = mapped_column(Integer)
     time_taken_seconds: Mapped[int | None] = mapped_column(Integer)
     score: Mapped[float] = mapped_column(Float, nullable=False)
     evaluation: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)

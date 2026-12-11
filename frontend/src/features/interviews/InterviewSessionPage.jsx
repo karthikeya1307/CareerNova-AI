@@ -53,7 +53,9 @@ function Navigator({ questions, current, onSelect }) {
               >
                 {q.answered ? <Icon name="check" className="h-3 w-3" /> : q.position}
               </span>
-              <span className="hidden lg:inline">{categoryLabel(q.category)}</span>
+              <span className="hidden lg:inline">
+                {q.question_format === "coding" ? "Coding" : q.question_format === "mcq" ? "MCQ" : categoryLabel(q.category)}
+              </span>
             </button>
           </li>
         ))}

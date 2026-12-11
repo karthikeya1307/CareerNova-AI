@@ -35,6 +35,8 @@ STUDY_DOCS = "f2b4d6a8c0e1"
 PROFILE_VERSIONS = "a7c9e1b3d5f6"
 VECTOR_INDEX_SNAPSHOTS = "c8f1a2b3d4e5"
 READINESS_SNAPSHOTS = "d9e2f3a4b5c6"
+INTERVIEW_MCQ = "e4f5a6b7c8d9"
+INTERVIEW_CODING = "f5a6b7c8d9e0"
 
 
 @pytest.fixture
@@ -62,7 +64,9 @@ def assert_no_drift(config):
 
 def test_single_linear_head(alembic_config):
     script = ScriptDirectory.from_config(alembic_config)
-    assert script.get_heads() == [READINESS_SNAPSHOTS]
+    assert script.get_heads() == [INTERVIEW_CODING]
+    assert script.get_revision(INTERVIEW_CODING).down_revision == INTERVIEW_MCQ
+    assert script.get_revision(INTERVIEW_MCQ).down_revision == READINESS_SNAPSHOTS
     assert script.get_revision(READINESS_SNAPSHOTS).down_revision == VECTOR_INDEX_SNAPSHOTS
     assert script.get_revision(VECTOR_INDEX_SNAPSHOTS).down_revision == PROFILE_VERSIONS
     assert script.get_revision(PROFILE_VERSIONS).down_revision == STUDY_DOCS
@@ -348,7 +352,7 @@ def test_phase8_downgrade_protects_data_and_keeps_message_text(alembic_config):
     with pytest.raises(RuntimeError, match="Refusing to downgrade Phase 8"):
         command.downgrade(alembic_config, PHASE_7)
     with database.engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == READINESS_SNAPSHOTS  # unchanged head
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == INTERVIEW_CODING  # unchanged head
         assert conn.execute(text("SELECT count(*) FROM messages WHERE intent IS NOT NULL")).scalar() == 2
 
     alembic_config.cmd_opts = argparse.Namespace(x=["phase8_allow_data_loss=true"])
@@ -474,7 +478,7 @@ def test_invitations_downgrade_protects_outstanding_invitations(alembic_config):
     with pytest.raises(RuntimeError, match="Refusing to downgrade the invitations migration"):
         command.downgrade(alembic_config, ACCOUNT_SECURITY)
     with database.engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == READINESS_SNAPSHOTS   # unchanged
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == INTERVIEW_CODING   # unchanged
         assert conn.execute(text("SELECT count(*) FROM user_invitations")).scalar() == 1
 
     alembic_config.cmd_opts = argparse.Namespace(x=["invitations_allow_data_loss=true"])
@@ -582,5 +586,51 @@ def test_profile_and_resume_version_migration_keeps_existing_rows(alembic_config
     with database.engine.begin() as conn:
         conn.execute(text("UPDATE resumes SET is_preferred = false"))
     command.downgrade(alembic_config, STUDY_DOCS)
+    command.upgrade(alembic_config, "head")
+    assert_no_drift(alembic_config)
+
+
+def test_interview_mcq_migration_preserves_existing_rows(alembic_config):
+    Base.metadata.drop_all(bind=database.engine)
+    Base.metadata.create_all(bind=database.engine)
+    command.stamp(alembic_config, "head")
+    command.downgrade(alembic_config, READINESS_SNAPSHOTS)
+    assert "question_format" not in columns("interview_questions")
+    assert "selected_option" not in columns("interview_answers")
+    with database.engine.begin() as conn:
+        conn.execute(text("INSERT INTO users (first_name, last_name, email, password_hash) VALUES ('M', 'Q', 'mq@example.com', 'x')"))
+        conn.execute(text("INSERT INTO interview_sessions (user_id, title, mode, status) SELECT user_id, 'Legacy', 'practice', 'started' FROM users"))
+        conn.execute(text("INSERT INTO interview_questions (session_id, question_text, category, position) "
+                          "SELECT session_id, 'Explain ACID.', 'technical', 1 FROM interview_sessions"))
+    command.upgrade(alembic_config, INTERVIEW_MCQ)
+    assert {"question_format", "options", "correct_option"} <= columns("interview_questions")
+    assert "selected_option" in columns("interview_answers")
+    with database.engine.begin() as conn:
+        row = conn.execute(text("SELECT question_format, options, correct_option FROM interview_questions")).one()
+        assert (row.question_format, row.options, row.correct_option) == ("text", None, None)
+    command.downgrade(alembic_config, READINESS_SNAPSHOTS)
+    command.upgrade(alembic_config, "head")
+    assert_no_drift(alembic_config)
+
+
+def test_interview_coding_migration_preserves_existing_rows(alembic_config):
+    Base.metadata.drop_all(bind=database.engine)
+    Base.metadata.create_all(bind=database.engine)
+    command.stamp(alembic_config, "head")
+    command.downgrade(alembic_config, INTERVIEW_MCQ)
+    assert "coding_metadata" not in columns("interview_questions")
+    assert "source_code" not in columns("interview_answers")
+    with database.engine.begin() as conn:
+        conn.execute(text("INSERT INTO users (first_name, last_name, email, password_hash) VALUES ('C', 'D', 'cd@example.com', 'x')"))
+        conn.execute(text("INSERT INTO interview_sessions (user_id, title, mode, status) SELECT user_id, 'MCQ', 'practice', 'started' FROM users"))
+        conn.execute(text("INSERT INTO interview_questions (session_id, question_text, category, question_format, position) "
+                          "SELECT session_id, 'Pick one.', 'technical', 'mcq', 1 FROM interview_sessions"))
+    command.upgrade(alembic_config, INTERVIEW_CODING)
+    assert {"coding_metadata", "hidden_test_cases", "submitted_language", "submitted_code", "last_run_result"} <= columns("interview_questions")
+    assert {"language", "source_code", "execution_status", "passed_tests", "total_tests", "execution_time_ms"} <= columns("interview_answers")
+    with database.engine.begin() as conn:
+        row = conn.execute(text("SELECT question_format, coding_metadata, submitted_code FROM interview_questions")).one()
+        assert (row.question_format, row.coding_metadata, row.submitted_code) == ("mcq", None, None)
+    command.downgrade(alembic_config, INTERVIEW_MCQ)
     command.upgrade(alembic_config, "head")
     assert_no_drift(alembic_config)
